@@ -36,6 +36,8 @@ python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)
     || die "Python 3.9 or newer is required (found: $(python3 --version 2>&1))"
 python3 -c 'import venv' >/dev/null 2>&1 \
     || die "the python3 venv module is missing (Debian/Ubuntu: apt install python3-venv)"
+python3 -c 'import ensurepip' >/dev/null 2>&1 \
+    || die "the python3 ensurepip module is missing (Debian/Ubuntu: apt install python3-venv)"
 [[ -d /run/systemd/system ]] \
     || die "systemd is not running as PID 1; systemd user services need a booted systemd host"
 [[ -f "${SOURCE_DIR}/config.yaml" ]] || die "config.yaml not found in ${SOURCE_DIR}"
@@ -108,8 +110,15 @@ run_as_service_user() {
 }
 
 # --- virtualenv and dependencies --------------------------------------------
-if [[ ! -x "${INSTALL_DIR}/.venv/bin/python" ]]; then
-    log "creating virtualenv ${INSTALL_DIR}/.venv"
+if [[ -x "${INSTALL_DIR}/.venv/bin/python" && -x "${INSTALL_DIR}/.venv/bin/pip" ]]; then
+    log "using existing virtualenv ${INSTALL_DIR}/.venv"
+else
+    if [[ -e "${INSTALL_DIR}/.venv" ]]; then
+        warn "virtualenv ${INSTALL_DIR}/.venv is incomplete (missing python or pip); recreating it"
+        rm -rf "${INSTALL_DIR}/.venv"
+    else
+        log "creating virtualenv ${INSTALL_DIR}/.venv"
+    fi
     run_as_service_user python3 -m venv "${INSTALL_DIR}/.venv"
 fi
 log "installing Python dependencies"

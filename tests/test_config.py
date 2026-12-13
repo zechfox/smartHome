@@ -118,6 +118,21 @@ def test_switch_pulse_duration_is_optional_and_positive():
         SwitchConfig(id="x", address=1, pulse_duration=0)
 
 
+def test_sensor_options_survive_config_save(tmp_path):
+    text = VALID + '        options:\n          0: Standby\n          3: Boost\n'
+    path = write_config(tmp_path, text)
+    config = load_config(path)
+    assert config.modbus[0].sensors[0].options == {0: "Standby", 3: "Boost"}
+    save_config(config)
+    assert load_config(path).modbus[0].sensors[0].options == {0: "Standby", 3: "Boost"}
+
+
+@pytest.mark.parametrize("options", [{"NaN": "Invalid"}, {"inf": "Invalid"}, {0: "  "}])
+def test_sensor_options_reject_invalid_values(options):
+    with pytest.raises(ValueError):
+        SensorConfig(id="mode", address=1, options=options)
+
+
 def test_validated_update_rejects_unknown_keys():
     device = ModbusDeviceConfig(name="dev", host="10.0.0.1")
     with pytest.raises(ValueError, match="unknown field"):
@@ -162,3 +177,54 @@ def test_save_config_rewrites_modbus_and_preserves_prefix(tmp_path):
 
     reloaded = load_config(path)
     assert reloaded.modbus[0].host == "10.0.0.99"
+
+
+def test_save_config_persists_rules_and_weather(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "# header\n"
+        "server:\n"
+        "  api_token: secret\n"
+        "\n"
+        "modbus:\n"
+        "  - name: dev\n"
+        "    host: 10.0.0.1\n"
+        "    switches:\n"
+        "      - id: sw\n"
+        "        address: 1\n"
+        "    sensors:\n"
+        "      - id: temp\n"
+        "        address: 2\n"
+        "\n"
+        "rules:\n"
+        "  - id: r1\n"
+        "    name: Rule One\n"
+        "    numeric:\n"
+        "      - entity: sensor.temp\n"
+        "        above: 10\n"
+        "    actions:\n"
+        "      - entity: switch.sw\n"
+        "        state: \"on\"\n"
+        "\n"
+        "weather:\n"
+        "  api_key: key\n"
+        "  location: loc\n"
+        "  scan_interval: 600\n",
+        encoding="utf-8",
+    )
+    config = load_config(path)
+    config.rules[0].name = "Renamed Rule"
+    save_config(config)
+
+    text = path.read_text(encoding="utf-8")
+    assert "# header" in text
+    assert "rules:" in text
+    assert "weather:" in text
+    assert "Renamed Rule" in text
+    assert "api_key: key" in text
+
+    reloaded = load_config(path)
+    assert reloaded.rules[0].id == "r1"
+    assert reloaded.rules[0].name == "Renamed Rule"
+    assert reloaded.weather is not None
+    assert reloaded.weather.location == "loc"

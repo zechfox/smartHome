@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.auth import make_token_dependency
@@ -21,6 +21,13 @@ class SetStateRequest(BaseModel):
         if self.duration is not None and self.state != "on":
             raise ValueError("duration is only valid when state is 'on'")
         return self
+
+
+class PlaygroundRequest(BaseModel):
+    """Dry-run options: ``overrides`` maps entity ids to fake values."""
+
+    overrides: dict[str, Any] = Field(default_factory=dict)
+    now: Optional[str] = None
 
 
 def create_api_router(system: SmartHomeSystem, token: str) -> APIRouter:
@@ -112,5 +119,71 @@ def create_api_router(system: SmartHomeSystem, token: str) -> APIRouter:
                 status_code=status.HTTP_502_BAD_GATEWAY, detail=f"modbus error: {exc}"
             ) from exc
         return updated.to_dict()
+
+    @router.get("/rules", dependencies=[Depends(require_token)])
+    async def list_rules() -> list[dict[str, Any]]:
+        return system.list_rules()
+
+    @router.patch("/rules/{rule_id}", dependencies=[Depends(require_token)])
+    async def patch_rule(rule_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        if not body:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="empty body"
+            )
+        try:
+            return await system.update_rule(rule_id, body)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"unknown rule: {rule_id}",
+            ) from exc
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
+
+    @router.post("/playground/rules/{rule_id}", dependencies=[Depends(require_token)])
+    async def playground_rule(
+        rule_id: str, body: PlaygroundRequest = Body()
+    ) -> dict[str, Any]:
+        """Dry-run a rule's conditions (no actions executed)."""
+        try:
+            return system.evaluate_rule_playground(rule_id, body.overrides, body.now)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"unknown rule: {rule_id}",
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
+
+    @router.get("/weather", dependencies=[Depends(require_token)])
+    async def get_weather() -> dict[str, Any]:
+        data = system.list_weather()
+        if data is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="weather is not configured"
+            )
+        return data
+
+    @router.patch("/weather", dependencies=[Depends(require_token)])
+    async def patch_weather(body: dict[str, Any]) -> dict[str, Any]:
+        if not body:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="empty body"
+            )
+        try:
+            return await system.update_weather(body)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="weather is not configured",
+            ) from exc
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
 
     return router

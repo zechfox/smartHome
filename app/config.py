@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Optional, Union
 
 import yaml
-from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
 ENV_CONFIG_PATH = "SMART_HOME_CONFIG"
@@ -86,9 +94,146 @@ class ModbusDeviceConfig(BaseModel):
     sensors: list[SensorConfig] = Field(default_factory=list)
 
 
+class TimeCondition(BaseModel):
+    """Time-of-day trigger: either a fixed daily time or an interval."""
+
+    #: HH:MM in the server's local time, fired once per day.
+    at: Optional[str] = None
+    #: ISO-8601 duration, e.g. "2h" or "30m", repeated while the rule runs.
+    every: Optional[str] = None
+    #: Optional days-of-week filter (0=Monday .. 6=Sunday) for ``at`` rules.
+    days: list[int] = Field(default_factory=list, max_length=7)
+
+    @model_validator(mode="after")
+    def _validate(self) -> TimeCondition:
+        if (self.at is None) == (self.every is None):
+            raise ValueError("a time condition needs exactly one of 'at' or 'every'")
+        if self.at is not None:
+            try:
+                datetime.strptime(self.at, "%H:%M")
+            except ValueError as exc:
+                raise ValueError(f"invalid time 'at': {self.at!r} (expected HH:MM)") from exc
+        if self.days and self.at is None:
+            raise ValueError("days is only valid with a fixed 'at' time")
+        if any(day < 0 or day > 6 for day in self.days):
+            raise ValueError("days must be in 0..6 (Monday=0 .. Sunday=6)")
+        return self
+
+
+class NumericCondition(BaseModel):
+    """Comparison of a sensor value against a threshold."""
+
+    entity: str
+    above: Optional[float] = None
+    below: Optional[float] = None
+
+    @model_validator(mode="after")
+    def _validate(self) -> NumericCondition:
+        if self.above is None and self.below is None:
+            raise ValueError("a numeric condition needs at least one of 'above' or 'below'")
+        return self
+
+
+def _coerce_on_off(value: Any) -> str:
+    """YAML parses ``on``/``off`` as booleans; coerce them back to strings."""
+    if value is True:
+        return "on"
+    if value is False:
+        return "off"
+    return value
+
+
+class SwitchStateCondition(BaseModel):
+    """A switch's current state: 'on' or 'off'."""
+
+    entity: str
+    state: Literal["on", "off"]
+
+    _coerce = field_validator("state", mode="before")(_coerce_on_off)
+
+
+class WeatherCondition(BaseModel):
+    """Equality/range check against a weather entity (e.g. condition text)."""
+
+    entity: str
+    equals: Optional[str] = None
+    above: Optional[float] = None
+    below: Optional[float] = None
+
+    @model_validator(mode="after")
+    def _validate(self) -> WeatherCondition:
+        ops = [self.above, self.below, self.equals]
+        if sum(op is not None for op in ops) != 1:
+            raise ValueError("a weather condition needs exactly one of 'above'/'below'/'equals'")
+        return self
+
+
+class ActionConfig(BaseModel):
+    """Action to run when a rule fires."""
+
+    entity: str
+    state: Literal["on", "off"]
+    duration: Optional[float] = Field(default=None, gt=0)
+
+    _coerce = field_validator("state", mode="before")(_coerce_on_off)
+
+
+class RuleConfig(BaseModel):
+    """One automation rule: when the conditions hold, run the actions."""
+
+    id: str
+    name: Optional[str] = None
+    enabled: bool = True
+    #: "all" = every condition must hold; "any" = at least one.
+    match: Literal["all", "any"] = "all"
+    time: Optional[TimeCondition] = None
+    numeric: list[NumericCondition] = Field(default_factory=list)
+    switch: list[SwitchStateCondition] = Field(default_factory=list)
+    weather: list[WeatherCondition] = Field(default_factory=list)
+    actions: list[ActionConfig] = Field(default_factory=list)
+
+    @property
+    def display_name(self) -> str:
+        return self.name or self.id.replace("_", " ").title()
+
+    @model_validator(mode="after")
+    def _validate(self) -> RuleConfig:
+        if not self.time and not self.numeric and not self.switch and not self.weather:
+            raise ValueError(f"rule '{self.id}' needs at least one condition")
+        if not self.actions:
+            raise ValueError(f"rule '{self.id}' needs at least one action")
+        return self
+
+
+class WeatherConfig(BaseModel):
+    """QWeather provider settings (https://dev.qweather.com)."""
+
+    api_key: str
+    location: str  # QWeather LocationID (China: use the ADCode or geo lookup)
+    host: str = "https://devapi.qweather.com"  # QWeather API host (custom hosts allowed)
+    scan_interval: float = Field(default=900.0, gt=0)
+
+
+#: Weather entity IDs published by the weather poller, valid as condition/action references.
+WEATHER_ENTITY_IDS = frozenset(
+    {
+        "sensor.weather_temperature",
+        "sensor.weather_feels_like",
+        "sensor.weather_humidity",
+        "sensor.weather_wind_speed",
+        "sensor.weather_condition",
+        "sensor.weather_today_high",
+        "sensor.weather_today_low",
+        "sensor.weather_today_condition",
+    }
+)
+
+
 class AppConfig(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
     modbus: list[ModbusDeviceConfig] = Field(default_factory=list)
+    rules: list[RuleConfig] = Field(default_factory=list)
+    weather: Optional[WeatherConfig] = None
 
     _source_path: Optional[Path] = PrivateAttr(default=None)
 
@@ -104,6 +249,27 @@ class AppConfig(BaseModel):
             ]
             if len(entity_ids) != len(set(entity_ids)):
                 raise ValueError(f"{domain} entity ids must be unique")
+
+        rule_ids = [rule.id for rule in self.rules]
+        if len(rule_ids) != len(set(rule_ids)):
+            raise ValueError("rule ids must be unique")
+
+        known_entities = {
+            *{f"switch.{sw.id}" for dev in self.modbus for sw in dev.switches},
+            *{f"sensor.{sensor.id}" for dev in self.modbus for sensor in dev.sensors},
+        }
+        for rule in self.rules:
+            for cond in [*rule.numeric, *rule.switch, *rule.weather]:
+                if cond.entity not in known_entities and cond.entity not in WEATHER_ENTITY_IDS:
+                    raise ValueError(f"rule '{rule.id}' references unknown entity '{cond.entity}'")
+            for action in rule.actions:
+                if (
+                    action.entity not in known_entities
+                    and action.entity not in WEATHER_ENTITY_IDS
+                ):
+                    raise ValueError(
+                        f"rule '{rule.id}' references unknown entity '{action.entity}'"
+                    )
         return self
 
 
@@ -161,11 +327,12 @@ def validated_update(
 
 
 def save_config(config: AppConfig) -> None:
-    """Persist only the ``modbus`` section back to the source YAML file.
+    """Persist the ``modbus``/``rules``/``weather`` sections back to source YAML.
 
     Everything above the top-level ``modbus:`` line (header comments and the
-    ``server`` section) is preserved byte-for-byte; only the ``modbus`` list is
-    re-serialized. The write is atomic (temp file + ``os.replace``).
+    ``server`` section) is preserved byte-for-byte; only the ``modbus``,
+    ``rules`` and ``weather`` sections are re-serialized. The write is atomic
+    (temp file + ``os.replace``).
     """
     path = config._source_path
     if path is None:
@@ -180,15 +347,37 @@ def save_config(config: AppConfig) -> None:
         raise RuntimeError("modbus: section not found in config file")
     prefix = "\n".join(lines[:idx]) + "\n"
 
-    modbus_data = [
-        device.model_dump(mode="json", exclude_none=True, by_alias=True)
-        for device in config.modbus
-    ]
-    body = yaml.safe_dump(modbus_data, sort_keys=False, default_flow_style=False)
-    indented = "\n".join(
-        ("  " + line) if line.strip() else "" for line in body.splitlines()
+    out: list[str] = []
+
+    def add_section(key: str, data: Any) -> None:
+        out.append(f"{key}:")
+        body = yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
+        out.extend(
+            ("  " + line) if line.strip() else "" for line in body.splitlines()
+        )
+
+    add_section(
+        "modbus",
+        [
+            device.model_dump(mode="json", exclude_none=True, by_alias=True)
+            for device in config.modbus
+        ],
     )
-    new_text = prefix + "modbus:\n" + indented + "\n"
+    if config.rules:
+        add_section(
+            "rules",
+            [
+                rule.model_dump(mode="json", exclude_none=True, by_alias=True)
+                for rule in config.rules
+            ],
+        )
+    if config.weather is not None:
+        add_section(
+            "weather",
+            config.weather.model_dump(mode="json", exclude_none=True, by_alias=True),
+        )
+
+    new_text = prefix + "\n".join(out) + "\n"
 
     tmp_path = path.with_name(f"{path.name}.tmp")
     tmp_path.write_text(new_text, encoding="utf-8")

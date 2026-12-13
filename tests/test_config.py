@@ -162,3 +162,54 @@ def test_save_config_rewrites_modbus_and_preserves_prefix(tmp_path):
 
     reloaded = load_config(path)
     assert reloaded.modbus[0].host == "10.0.0.99"
+
+
+def test_save_config_persists_rules_and_weather(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "# header\n"
+        "server:\n"
+        "  api_token: secret\n"
+        "\n"
+        "modbus:\n"
+        "  - name: dev\n"
+        "    host: 10.0.0.1\n"
+        "    switches:\n"
+        "      - id: sw\n"
+        "        address: 1\n"
+        "    sensors:\n"
+        "      - id: temp\n"
+        "        address: 2\n"
+        "\n"
+        "rules:\n"
+        "  - id: r1\n"
+        "    name: Rule One\n"
+        "    numeric:\n"
+        "      - entity: sensor.temp\n"
+        "        above: 10\n"
+        "    actions:\n"
+        "      - entity: switch.sw\n"
+        "        state: \"on\"\n"
+        "\n"
+        "weather:\n"
+        "  api_key: key\n"
+        "  location: loc\n"
+        "  scan_interval: 600\n",
+        encoding="utf-8",
+    )
+    config = load_config(path)
+    config.rules[0].name = "Renamed Rule"
+    save_config(config)
+
+    text = path.read_text(encoding="utf-8")
+    assert "# header" in text
+    assert "rules:" in text
+    assert "weather:" in text
+    assert "Renamed Rule" in text
+    assert "api_key: key" in text
+
+    reloaded = load_config(path)
+    assert reloaded.rules[0].id == "r1"
+    assert reloaded.rules[0].name == "Renamed Rule"
+    assert reloaded.weather is not None
+    assert reloaded.weather.location == "loc"

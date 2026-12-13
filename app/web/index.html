@@ -174,8 +174,126 @@
   .rule-card {
     min-width: 0;
     overflow-wrap: anywhere;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
   }
   .rule-card .card-head > div { min-width: 0; }
+  .rule-card.off .rule-status { color: var(--off); }
+  .rule-card .rule-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .rule-card h3 { font-size: 15px; margin: 0 0 3px; font-weight: 600; }
+  .rule-card .entity-id { margin: 0; }
+  .rule-desc { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 10px; }
+  .rule-status {
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .rule-status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--off); }
+  .rule-card.fired .rule-status .dot { background: var(--accent); }
+  .rule-toggle {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    border-radius: 999px;
+    border: none;
+    background: var(--off);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s ease;
+    padding: 0;
+  }
+  .rule-toggle span {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.15s ease;
+  }
+  .rule-toggle.on { background: var(--on); }
+  .rule-toggle.on span { transform: translateX(18px); }
+  .weather-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+  }
+  .weather-tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+  }
+  .weather-tile .k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
+  .weather-tile .v { font-size: 18px; font-weight: 600; margin-top: 4px; }
+  .weather-tile .v .unit { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 3px; }
+  .weather-tile .v.unavailable { color: var(--danger); font-size: 12px; }
+  .playground { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+  .playground-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .playground-head h2 { margin: 0; }
+  .playground select {
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+  }
+  .playground select:focus { outline: none; border-color: var(--accent); }
+  .pg-result { margin-top: 14px; }
+  .pg-verdict {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  .pg-verdict.pass { background: var(--on); color: #06231a; }
+  .pg-verdict.fail { background: var(--danger); color: #fff; }
+  .pg-verdict .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .pg-cond {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--off);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .pg-cond.pass { border-left-color: var(--on); }
+  .pg-cond.fail { border-left-color: var(--danger); }
+  .pg-cond .pg-row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .pg-cond .pg-type {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); font-weight: 600;
+  }
+  .pg-cond .pg-badge {
+    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+  }
+  .pg-cond.pass .pg-badge { background: rgba(52, 199, 123, 0.18); color: var(--on); }
+  .pg-cond.fail .pg-badge { background: rgba(239, 95, 95, 0.18); color: var(--danger); }
+  .pg-cond .pg-meta { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+  .pg-cond .pg-detail { color: var(--text); margin-top: 3px; }
+  .pg-cond .pg-override { color: var(--accent); font-size: 11px; }
+  .pg-overrides { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 12px 0; }
+  .pg-overrides .field { gap: 4px; }
+  .pg-overrides .field span { font-size: 9px; }
+  .pg-run { margin-top: 4px; }
+  .pg-note { color: var(--muted); font-size: 11.5px; margin-top: 10px; line-height: 1.5; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .icon-btn {
     display: inline-flex;
@@ -195,6 +313,7 @@
   .icon-btn:hover { color: var(--text); background: var(--surface-hover); border-color: var(--border); }
   .card-actions { display: flex; align-items: center; gap: 8px; }
   .modal { position: fixed; inset: 0; z-index: 50; }
+  .hidden { display: none !important; }
   .modal.hidden { display: none; }
   .field-grid {
     display: grid;
@@ -347,6 +466,11 @@
 
 <header>
   <h1>smartHome</h1>
+  <div id="dash-tabs" class="view-toggle" role="group" aria-label="Dashboard section">
+    <button type="button" data-tab="devices" class="active">Devices</button>
+    <button type="button" data-tab="automations">Automations</button>
+    <button type="button" data-tab="playground">Playground</button>
+  </div>
   <div class="spacer"></div>
   <div id="view-toggle" class="view-toggle" role="group" aria-label="View">
     <button type="button" data-view="device">By Device</button>
@@ -357,6 +481,9 @@
 </header>
 
 <main>
+  <div id="weather-section" class="hidden"></div>
+  <div id="automation-section" class="hidden"></div>
+  <div id="playground-section" class="hidden"></div>
   <div id="groups"></div>
 </main>
 
@@ -414,6 +541,28 @@
   </div>
 </div>
 
+<div id="weather-dialog" class="modal hidden" aria-hidden="true">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="weather-dialog-title">
+    <div class="modal-head">
+      <div>
+        <h2 id="weather-dialog-title">Weather settings</h2>
+        <p class="entity-id">QWeather provider</p>
+      </div>
+      <button class="icon-btn" type="button" data-action="close-weather" aria-label="Close dialog">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+    </div>
+    <form id="weather-form">
+      <div class="field-grid" id="weather-fields"></div>
+      <p class="modal-note">Saved to config.yaml on the server and weather re-fetches.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" data-action="close-weather">Cancel</button>
+        <button type="submit" class="btn-primary" id="weather-save">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -428,6 +577,7 @@ let token = localStorage.getItem(TOKEN_KEY) || "";
 let viewMode = localStorage.getItem(VIEW_KEY) || "device";
 let entities = new Map();
 let devices = [];
+let rules = [];
 let socket = null;
 let pollTimer = null;
 let wsRetryTimer = null;
@@ -531,6 +681,7 @@ function deviceDisplayName(device) {
 function groupEntities() {
   const groups = new Map();
   for (const entity of entities.values()) {
+    if (entity.entity_id.startsWith("sensor.weather_")) continue; // shown in the Weather section
     const key = viewMode === "device" ? (entity.attributes.device || "Other") : entity.domain;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(entity);
@@ -552,6 +703,301 @@ function sortGroup(list) {
 
 function cardFor(entity) {
   return entity.domain === "switch" ? switchCard(entity) : sensorCard(entity);
+}
+
+const WEATHER_TILES = [
+  { key: "temperature", label: "Temperature" },
+  { key: "feels_like", label: "Feels like" },
+  { key: "humidity", label: "Humidity" },
+  { key: "wind_speed", label: "Wind" },
+  { key: "today_high", label: "Today high" },
+  { key: "today_low", label: "Today low" },
+];
+
+function renderWeather() {
+  const wrap = $("#weather-section");
+  const entitiesById = new Map(entities.values().map((entity) => [entity.entity_id, entity]));
+  const tiles = WEATHER_TILES.map(({ key, label }) => {
+    const entity = entitiesById.get(`sensor.weather_${key}`);
+    const unit = entity ? entity.attributes.unit_of_measurement : "";
+    const value = entity && entity.available
+      ? `${escapeHtml(formatValue(entity))}${unit ? `<span class="unit">${escapeHtml(unit)}</span>` : ""}`
+      : '<span class="unavailable">—</span>';
+    return `<div class="weather-tile"><div class="k">${label}</div><div class="v">${value}</div></div>`;
+  }).join("");
+  const condition = entitiesById.get("sensor.weather_condition");
+  const condHtml = condition && condition.available
+    ? `<span class="k" style="text-transform:none;color:var(--muted);font-size:12px;">${escapeHtml(formatValue(condition))}</span>`
+    : "";
+  wrap.innerHTML = condHtml
+    ? `<section>
+        <div class="section-head">
+          <h2>Weather <span class="count">live</span></h2>
+          <button class="icon-btn" type="button" data-action="edit-weather" aria-label="Edit weather settings">${GEAR_ICON}</button>
+        </div>
+        <div class="weather-grid">${tiles}</div>
+      </section>`
+    : "";
+}
+
+function describeRule(rule) {
+  const parts = [];
+  const t = rule.time;
+  if (t) {
+    if (t.at) {
+      const days = t.days && t.days.length
+        ? ` (${t.days.map((day) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][day]).join(",")})`
+        : "";
+      parts.push(`at ${t.at}${days}`);
+    } else {
+      parts.push(`every ${t.every}`);
+    }
+  }
+  for (const cond of rule.numeric || []) {
+    const bits = [];
+    if (cond.above !== undefined && cond.above !== null) bits.push(`> ${cond.above}`);
+    if (cond.below !== undefined && cond.below !== null) bits.push(`< ${cond.below}`);
+    parts.push(`${cond.entity} ${bits.join(" & ")}`);
+  }
+  for (const cond of rule.switch || []) {
+    parts.push(`${cond.entity} is ${cond.state}`);
+  }
+  for (const cond of rule.weather || []) {
+    if (cond.equals) parts.push(`weather ${cond.entity} = ${cond.equals}`);
+    else {
+      const bits = [];
+      if (cond.above !== undefined && cond.above !== null) bits.push(`> ${cond.above}`);
+      if (cond.below !== undefined && cond.below !== null) bits.push(`< ${cond.below}`);
+      parts.push(`${cond.entity} ${bits.join(" & ")}`);
+    }
+  }
+  const actions = (rule.actions || [])
+    .map((action) => `${action.entity} → ${action.state}${action.duration ? ` (${action.duration}s)` : ""}`)
+    .join(", ");
+  const glue = rule.match === "any" ? "any of: " : "";
+  return `${glue}${parts.join(" & ")}  →  ${actions}`;
+}
+
+function renderAutomations() {
+  const wrap = $("#automation-section");
+  if (!rules.length) {
+    wrap.innerHTML = "";
+    return;
+  }
+  const cards = rules.map((rule) => {
+    const fired = rule.state && rule.state.fired;
+    const state = rule.state ? rule.state.last_eval_reason : "";
+    const status = rule.enabled
+      ? (fired ? "armed · waiting for reset" : `waiting · last: ${state || "startup"}`)
+      : "disabled";
+    return `
+      <article class="rule-card ${fired ? "fired" : ""}" data-rule-id="${escapeHtml(rule.id)}">
+        <div class="card-head">
+          <div>
+            <h3>${escapeHtml(rule.name)}</h3>
+            <p class="entity-id">${escapeHtml(rule.id)}</p>
+          </div>
+          <button class="rule-toggle ${rule.enabled ? "on" : ""}" type="button" data-action="rule-toggle"
+                  aria-label="Toggle ${escapeHtml(rule.name)}">
+            <span></span>
+          </button>
+        </div>
+        <p class="rule-desc">${escapeHtml(describeRule(rule))}</p>
+        <div class="rule-status"><span class="dot"></span>${escapeHtml(status)}</div>
+      </article>`;
+  }).join("");
+  wrap.innerHTML = `<section><h2>Automations <span class="count">${rules.length}</span></h2><div class="grid">${cards}</div></section>`;
+}
+
+let dashTab = localStorage.getItem("smart-home-tab") || "devices";
+
+function renderAll() {
+  render();
+  renderWeather();
+  const showWeather = dashTab === "devices";
+  $("#weather-section").classList.toggle("hidden", !showWeather);
+  $("#groups").classList.toggle("hidden", dashTab !== "devices");
+  $("#automation-section").classList.toggle("hidden", dashTab !== "automations");
+  $("#playground-section").classList.toggle("hidden", dashTab !== "playground");
+  if (dashTab === "automations") renderAutomations();
+  if (dashTab === "playground") renderPlayground();
+}
+
+let playgroundRuleId = null;
+let playgroundResult = null;
+let playgroundOverrides = {};
+let playgroundNow = "";
+
+function playgroundEntities() {
+  // Entities referenced by the selected rule, as { entity_id, name, value, kind }
+  const rule = rules.find((entry) => entry.id === playgroundRuleId);
+  if (!rule) return [];
+  const kinds = new Map();
+  const add = (entityId, kind) => {
+    const set = kinds.get(entityId) || new Set();
+    set.add(kind);
+    kinds.set(entityId, set);
+  };
+  for (const cond of rule.numeric || []) add(cond.entity, "numeric");
+  for (const cond of rule.switch || []) add(cond.entity, "switch");
+  for (const cond of rule.weather || []) add(cond.entity, "weather");
+  return [...kinds.entries()].map(([id, set]) => {
+    const entity = entities.get(id);
+    return {
+      entity_id: id,
+      name: entity ? entity.name : id,
+      value: entity ? formatValue(entity) : "",
+      kind: set.has("switch") ? "switch" : set.has("numeric") ? "numeric" : "weather",
+    };
+  });
+}
+
+function playgroundOverrideInput(entry) {
+  const stored = playgroundOverrides[entry.entity_id] || "";
+  const label = `<span>${escapeHtml(entry.name)}</span>`;
+  if (entry.kind === "switch") {
+    return `<label class="field">${label}
+      <select data-pg-entity="${escapeHtml(entry.entity_id)}">
+        <option value=""${stored ? "" : " selected"}>live (${escapeHtml(entry.value || "?")})</option>
+        <option value="on"${stored === "on" ? " selected" : ""}>on</option>
+        <option value="off"${stored === "off" ? " selected" : ""}>off</option>
+      </select></label>`;
+  }
+  const numeric = entry.kind === "numeric";
+  return `<label class="field">${label}
+    <input type="${numeric ? "number" : "text"}"${numeric ? ' step="any"' : ""}
+           data-pg-entity="${escapeHtml(entry.entity_id)}"
+           value="${escapeHtml(stored)}"
+           placeholder="${escapeHtml(entry.value || "current")}" autocomplete="off">
+  </label>`;
+}
+
+function renderPlayground() {
+  const wrap = $("#playground-section");
+  if (!rules.length) {
+    wrap.innerHTML = "";
+    return;
+  }
+  // Re-renders happen on every dashboard refresh; keep focus and caret on the
+  // field being edited so typing is never interrupted.
+  const active = document.activeElement;
+  const focus = active && wrap.contains(active) && (active.dataset.pgEntity || active.id)
+    ? {
+        entity: active.dataset.pgEntity || null,
+        id: active.id || null,
+        start: typeof active.selectionStart === "number" ? active.selectionStart : null,
+        end: typeof active.selectionEnd === "number" ? active.selectionEnd : null,
+      }
+    : null;
+  const rule = rules.find((entry) => entry.id === playgroundRuleId);
+  const options = rules
+    .map((entry) => `<option value="${escapeHtml(entry.id)}"${entry.id === playgroundRuleId ? " selected" : ""}>${escapeHtml(entry.name)}</option>`)
+    .join("");
+  const ents = playgroundEntities();
+  const timeInput = rule && rule.time
+    ? `<label class="field"><span>Simulated time</span>
+         <input type="datetime-local" id="pg-now" value="${escapeHtml(playgroundNow)}" autocomplete="off">
+       </label>`
+    : "";
+  const overrideInputs = ents.length || timeInput
+    ? `<div class="pg-overrides">${timeInput}${ents.map(playgroundOverrideInput).join("")}</div>
+       <div class="pg-note">Leave a field empty to use the live value. Overrides and simulated time are what-if only — nothing is switched.</div>`
+    : '<div class="pg-note">This rule has no conditions to override.</div>';
+  const resultHtml = playgroundResult
+    ? renderPlaygroundResult(playgroundResult)
+    : '<div class="pg-note">Pick a rule and press Evaluate to dry-run its conditions.</div>';
+  wrap.innerHTML = `
+    <section>
+      <h2>Playground <span class="count">dry-run</span></h2>
+      <div class="playground">
+        <div class="playground-head">
+          <select id="pg-rule" aria-label="Rule">${options}</select>
+          <button type="button" class="btn-primary" id="pg-evaluate">Evaluate</button>
+          <button type="button" class="btn-ghost" id="pg-reset">Reset</button>
+        </div>
+        ${overrideInputs}
+        <div class="pg-result">${resultHtml}</div>
+      </div>
+    </section>`;
+  if (focus) {
+    const el = focus.entity
+      ? [...wrap.querySelectorAll("[data-pg-entity]")].find(
+          (node) => node.dataset.pgEntity === focus.entity
+        )
+      : wrap.querySelector(`#${focus.id}`);
+    if (el) {
+      el.focus();
+      if (focus.start !== null && typeof el.setSelectionRange === "function") {
+        try {
+          el.setSelectionRange(focus.start, focus.end);
+        } catch (error) {
+          // Some input types don't support selection ranges; focus is enough.
+        }
+      }
+    }
+  }
+}
+
+function renderPlaygroundResult(result) {
+  const verdict = result.holds
+    ? `<div class="pg-verdict pass"><span class="dot"></span>Conditions hold — the rule would fire</div>`
+    : `<div class="pg-verdict fail"><span class="dot"></span>Conditions do NOT hold — the rule would not fire</div>`;
+  const conds = (result.conditions || []).map((cond) => {
+    const label = cond.type === "time" ? "time" : cond.entity;
+    const overrideNote = cond.overridden
+      ? `<div class="pg-override">(override: ${escapeHtml(String(cond.used))})</div>`
+      : "";
+    const detail = cond.detail
+      ? `<div class="pg-detail">${escapeHtml(cond.detail)}</div>`
+      : "";
+    return `
+      <div class="pg-cond ${cond.passed ? "pass" : "fail"}">
+        <div class="pg-row">
+          <span class="pg-type">${cond.type}</span>
+          <span class="pg-badge">${cond.passed ? "PASS" : "FAIL"}</span>
+        </div>
+        <div class="pg-meta">${escapeHtml(label)} · ${escapeHtml(cond.operator || "")}</div>
+        ${detail}
+        ${overrideNote}
+      </div>`;
+  }).join("");
+  const match = result.match === "any" ? "any" : "all";
+  const actions = (result.actions || [])
+    .map((action) => `${action.entity} → ${action.state}${action.duration ? ` (${action.duration}s)` : ""}`)
+    .join(", ");
+  const simulated = result.now
+    ? `<div class="pg-note">simulated time: ${escapeHtml(result.now)}</div>`
+    : "";
+  return `
+    ${verdict}
+    <div class="pg-note">match: ${match} · would run: ${escapeHtml(actions || "(none)")}</div>
+    ${simulated}
+    ${conds}`;
+}
+
+async function evaluatePlayground() {
+  const id = $("#pg-rule").value;
+  if (!id) return;
+  const overrides = {};
+  document.querySelectorAll("[data-pg-entity]").forEach((input) => {
+    const raw = input.value.trim();
+    if (!raw) return;
+    overrides[input.dataset.pgEntity] = raw;
+  });
+  const body = { overrides };
+  const nowInput = $("#pg-now");
+  if (nowInput && nowInput.value) body.now = nowInput.value;
+  try {
+    const result = await api(`/api/playground/rules/${encodeURIComponent(id)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    playgroundResult = result;
+    renderPlayground();
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(`Playground: ${error.message}`);
+  }
 }
 
 function render() {
@@ -579,6 +1025,10 @@ function render() {
 
 function updateEntity(entity) {
   entities.set(entity.entity_id, entity);
+  if (entity.entity_id.startsWith("sensor.weather_")) {
+    if (dashTab === "devices") renderWeather();
+    return;
+  }
   const selector = `[data-entity-id="${CSS.escape(entity.entity_id)}"]`;
   const card = document.querySelector(selector);
   if (!card) {
@@ -586,6 +1036,7 @@ function updateEntity(entity) {
     return;
   }
   card.outerHTML = cardFor(entity);
+  if (dashTab === "automations") renderAutomations();
 }
 
 function setConnection(live, label) {
@@ -623,10 +1074,21 @@ async function refresh() {
   try {
     const list = await api("/api/entities");
     entities = new Map(list.map((entity) => [entity.entity_id, entity]));
-    render();
+    loadRules().catch(() => {});
+    renderAll();
     setConnection(true, "polling");
   } catch (error) {
     setConnection(false, "offline");
+  }
+}
+
+async function loadRules() {
+  rules = await api("/api/rules");
+  if (playgroundRuleId && !rules.some((entry) => entry.id === playgroundRuleId)) {
+    playgroundRuleId = null;
+  }
+  if (!playgroundRuleId && rules.length) {
+    playgroundRuleId = rules[0].id;
   }
 }
 
@@ -656,7 +1118,7 @@ function connectSocket() {
     const message = JSON.parse(event.data);
     if (message.type === "snapshot") {
       entities = new Map(message.entities.map((entity) => [entity.entity_id, entity]));
-      render();
+      renderAll();
     } else if (message.type === "state_changed") {
       updateEntity(message.entity);
     }
@@ -691,7 +1153,8 @@ async function bootstrap() {
   try {
     const list = await api("/api/entities");
     entities = new Map(list.map((entity) => [entity.entity_id, entity]));
-    render();
+    loadRules().catch(() => { rules = []; });
+    renderAll();
     connectSocket();
     loadDevices().catch(() => { devices = []; });
   } catch (error) {
@@ -721,6 +1184,61 @@ document.addEventListener("click", async (event) => {
     if (error.message !== "unauthorized") toast(`${entity.name}: ${error.message}`);
     button.disabled = false;
   }
+});
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest('[data-action="rule-toggle"]');
+  if (!button) return;
+  const card = button.closest("[data-rule-id]");
+  if (!card) return;
+  const rule = rules.find((entry) => entry.id === card.dataset.ruleId);
+  if (!rule) return;
+  const target = rule.enabled ? false : true;
+  button.disabled = true;
+  try {
+    const updated = await api(`/api/rules/${encodeURIComponent(rule.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: target }),
+    });
+    rules = rules.map((entry) => (entry.id === rule.id ? updated : entry));
+    renderAutomations();
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(`${rule.name}: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.addEventListener("click", (event) => {
+  if (event.target.closest("#pg-evaluate")) {
+    evaluatePlayground();
+    return;
+  }
+  if (event.target.closest("#pg-reset")) {
+    playgroundOverrides = {};
+    playgroundNow = "";
+    playgroundResult = null;
+    renderPlayground();
+  }
+});
+
+document.addEventListener("input", (event) => {
+  const input = event.target.closest("[data-pg-entity]");
+  if (input) {
+    playgroundOverrides[input.dataset.pgEntity] = input.value;
+    return;
+  }
+  if (event.target.id === "pg-now") playgroundNow = event.target.value;
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.id !== "pg-rule") return;
+  playgroundRuleId = event.target.value;
+  playgroundOverrides = {};
+  playgroundNow = "";
+  playgroundResult = null;
+  renderPlayground();
 });
 
 document.addEventListener("click", async (event) => {
@@ -808,6 +1326,90 @@ async function loadDevices() {
   devices = await api("/api/devices");
 }
 
+let weatherConfig = null;
+
+async function loadWeatherConfig() {
+  weatherConfig = await api("/api/weather");
+}
+
+const WEATHER_FIELDS = [
+  { key: "location", label: "City / Location ID", type: "text" },
+  { key: "host", label: "API Host", type: "text", wide: true },
+  { key: "api_key", label: "API Key", type: "text", wide: true },
+  { key: "scan_interval", label: "Refresh (s)", type: "number" },
+];
+
+function openWeatherDialog() {
+  if (!weatherConfig) {
+    loadWeatherConfig()
+      .then(() => openWeatherDialog())
+      .catch((error) => {
+        if (error.message !== "unauthorized") toast(error.message);
+      });
+    return;
+  }
+  $("#weather-fields").innerHTML = WEATHER_FIELDS
+    .map((field) => {
+      const value = weatherConfig[field.key];
+      return inputHtml(field, value === null || value === undefined ? "" : String(value));
+    })
+    .join("");
+  lastFocused = document.activeElement;
+  const wrap = $("#weather-dialog");
+  wrap.classList.remove("hidden");
+  wrap.setAttribute("aria-hidden", "false");
+  const first = wrap.querySelector("input");
+  if (first) first.focus();
+}
+
+function closeWeatherDialog() {
+  const wrap = $("#weather-dialog");
+  wrap.classList.add("hidden");
+  wrap.setAttribute("aria-hidden", "true");
+  if (lastFocused && document.contains(lastFocused)) {
+    lastFocused.focus();
+  }
+}
+
+async function saveWeather() {
+  const body = {};
+  for (const field of WEATHER_FIELDS) {
+    const input = $(`#weather-fields [data-field="${field.key}"]`);
+    const raw = input.value.trim();
+    if (!raw) continue;
+    const value = parseFieldValue(field, raw);
+    if (value === null) {
+      toast(`${field.label}: invalid number`);
+      input.focus();
+      return;
+    }
+    if (String(weatherConfig[field.key]) === String(value)) continue;
+    body[field.key] = value;
+  }
+  if (!Object.keys(body).length) {
+    closeWeatherDialog();
+    toast("No changes");
+    return;
+  }
+  const save = $("#weather-save");
+  save.disabled = true;
+  try {
+    weatherConfig = await api("/api/weather", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    closeWeatherDialog();
+    toast("Saved to config.yaml");
+    // re-fetch weather data with the new settings
+    refresh();
+  } catch (error) {
+    if (error.message !== "unauthorized") toast(error.message);
+  } finally {
+    save.disabled = false;
+  }
+}
+
 async function openDeviceDialog(name) {
   try {
     await loadDevices();
@@ -892,7 +1494,7 @@ async function saveDevice() {
 }
 
 function hideDialogs() {
-  for (const wrap of [$("#entity-dialog"), $("#device-dialog")]) {
+  for (const wrap of [$("#entity-dialog"), $("#device-dialog"), $("#weather-dialog")]) {
     wrap.classList.add("hidden");
     wrap.setAttribute("aria-hidden", "true");
   }
@@ -989,6 +1591,11 @@ $("#device-form").addEventListener("submit", (event) => {
   saveDevice();
 });
 
+$("#weather-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveWeather();
+});
+
 document.addEventListener("click", (event) => {
   const edit = event.target.closest('[data-action="edit-entity"]');
   if (edit) {
@@ -996,9 +1603,17 @@ document.addEventListener("click", (event) => {
     if (card) openEntityDialog(card.dataset.entityId);
     return;
   }
+  if (event.target.closest('[data-action="edit-weather"]')) {
+    openWeatherDialog();
+    return;
+  }
   const editDevice = event.target.closest('[data-action="edit-device"]');
   if (editDevice) {
     openDeviceDialog(editDevice.dataset.device);
+    return;
+  }
+  if (event.target.closest('[data-action="close-weather"]') || event.target === $("#weather-dialog")) {
+    closeWeatherDialog();
     return;
   }
   if (event.target.closest('[data-action="close-device"]') || event.target === $("#device-dialog")) {
@@ -1013,13 +1628,15 @@ document.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   const entityOpen = !$("#entity-dialog").classList.contains("hidden");
   const deviceOpen = !$("#device-dialog").classList.contains("hidden");
+  const weatherOpen = !$("#weather-dialog").classList.contains("hidden");
   if (event.key === "Escape") {
     if (entityOpen) closeEntityDialog();
     else if (deviceOpen) closeDeviceDialog();
+    else if (weatherOpen) closeWeatherDialog();
     return;
   }
   if (event.key !== "Tab") return;
-  const container = entityOpen ? $("#entity-dialog") : deviceOpen ? $("#device-dialog") : null;
+  const container = entityOpen ? $("#entity-dialog") : deviceOpen ? $("#device-dialog") : weatherOpen ? $("#weather-dialog") : null;
   if (!container) return;
   const focusables = [...container.querySelectorAll("button, input, select, textarea, [href], [tabindex]:not([tabindex=\"-1\"])")]
     .filter((element) => !element.disabled);
@@ -1061,8 +1678,19 @@ $("#view-toggle").addEventListener("click", (event) => {
   render();
 });
 
-document.querySelectorAll("#view-toggle button").forEach((btn) => {
-  btn.classList.toggle("active", btn.dataset.view === viewMode);
+$("#dash-tabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-tab]");
+  if (!button) return;
+  dashTab = button.dataset.tab;
+  localStorage.setItem("smart-home-tab", dashTab);
+  document.querySelectorAll("#dash-tabs button").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === dashTab);
+  });
+  renderAll();
+});
+
+document.querySelectorAll("#dash-tabs button").forEach((btn) => {
+  btn.classList.toggle("active", btn.dataset.tab === dashTab);
 });
 
 setInterval(() => { if (!document.hidden) render(); }, 30000);

@@ -8,6 +8,13 @@ import pytest
 from conftest import TOKEN, FakeModbusDevice, make_app
 from fastapi.testclient import TestClient
 
+from app.config import (
+    ActionConfig,
+    NumericCondition,
+    RuleConfig,
+    TimeCondition,
+    WeatherConfig,
+)
 from app.main import create_app
 
 
@@ -422,3 +429,207 @@ def test_persist_config_to_yaml(tmp_path):
     assert "# header comment" in text
     assert "server:" in text
     assert "api_token: secret" in text
+
+
+def test_rules_endpoint_lists_and_patches(config, devices, auth_headers):
+    config.rules = [
+        RuleConfig(
+            id="auto_fan",
+            name="Auto fan",
+            numeric=[NumericCondition(entity="sensor.warning", above=25)],
+            actions=[ActionConfig(entity="switch.lock", state="on")],
+        )
+    ]
+    app = make_app(config, devices)
+    with TestClient(app) as client:
+        rules = client.get("/api/rules", headers=auth_headers).json()
+        assert len(rules) == 1
+        assert rules[0]["id"] == "auto_fan"
+        assert rules[0]["enabled"] is True
+        assert rules[0]["state"] is not None
+
+        updated = client.patch(
+            "/api/rules/auto_fan", json={"enabled": False}, headers=auth_headers
+        ).json()
+        assert updated["enabled"] is False
+        assert config.rules[0].enabled is False
+
+        assert (
+            client.patch(
+                "/api/rules/nope", json={"enabled": False}, headers=auth_headers
+            ).status_code
+            == 404
+        )
+        assert (
+            client.patch(
+                "/api/rules/auto_fan", json={"bogus": 1}, headers=auth_headers
+            ).status_code
+            == 422
+        )
+
+
+def test_playground_rule_dry_run(config, devices, auth_headers):
+    config.rules = [
+        RuleConfig(
+            id="auto_fan",
+            numeric=[NumericCondition(entity="sensor.warning", above=25)],
+            actions=[ActionConfig(entity="switch.lock", state="on")],
+        )
+    ]
+    app = make_app(config, devices)
+    with TestClient(app) as client:
+        # No overrides: sensor.warning starts at 0 -> numeric fails, holds False
+        result = client.post(
+            "/api/playground/rules/auto_fan", json={}, headers=auth_headers
+        )
+        assert result.status_code == 200
+        body = result.json()
+        assert body["rule_id"] == "auto_fan"
+        assert body["holds"] is False
+        assert body["would_fire"] is False
+        assert len(body["conditions"]) == 1
+        cond = body["conditions"][0]
+        assert cond["type"] == "numeric"
+        assert cond["passed"] is False
+        assert cond["entity"] == "sensor.warning"
+        assert cond["used"] == 0
+        assert cond["overridden"] is False
+        assert body["actions"] == [
+            {"entity": "switch.lock", "state": "on", "duration": None}
+        ]
+
+        # Override the sensor above the threshold -> holds True, would fire
+        result = client.post(
+            "/api/playground/rules/auto_fan",
+            json={"overrides": {"sensor.warning": 30}},
+            headers=auth_headers,
+        ).json()
+        assert result["holds"] is True
+        assert result["would_fire"] is True
+        cond = result["conditions"][0]
+        assert cond["passed"] is True
+        assert cond["used"] == 30
+        assert cond["overridden"] is True
+        assert cond["current"] == 0  # live value unchanged
+
+        # Unknown rule -> 404
+        assert (
+            client.post(
+                "/api/playground/rules/nope", json={}, headers=auth_headers
+            ).status_code
+            == 404
+        )
+
+
+def test_playground_simulated_time(config, devices, auth_headers):
+    config.rules = [
+        RuleConfig(
+            id="morning",
+            time=TimeCondition(at="08:00"),
+            actions=[ActionConfig(entity="switch.lock", state="on")],
+        )
+    ]
+    app = make_app(config, devices)
+    with TestClient(app) as client:
+        result = client.post(
+            "/api/playground/rules/morning",
+            json={"now": "08:00"},
+            headers=auth_headers,
+        )
+        assert result.status_code == 200
+        body = result.json()
+        assert body["holds"] is True
+        assert body["now"] is not None
+        cond = body["conditions"][0]
+        assert cond["type"] == "time"
+        assert cond["overridden"] is True
+
+        # 09:00 is outside the 08:00 window
+        result = client.post(
+            "/api/playground/rules/morning",
+            json={"now": "09:00"},
+            headers=auth_headers,
+        ).json()
+        assert result["holds"] is False
+
+        # Invalid time -> 422
+        assert (
+            client.post(
+                "/api/playground/rules/morning",
+                json={"now": "not-a-time"},
+                headers=auth_headers,
+            ).status_code
+            == 422
+        )
+
+
+def test_weather_endpoints_404_when_unconfigured(client, auth_headers):
+    assert client.get("/api/weather", headers=auth_headers).status_code == 404
+    assert (
+        client.patch("/api/weather", json={"location": "x"}, headers=auth_headers).status_code
+        == 404
+    )
+
+
+def test_weather_endpoints_when_configured(config, devices, auth_headers):
+    config.weather = WeatherConfig(api_key="k", location="101010100", scan_interval=600)
+    app = make_app(config, devices)
+    with TestClient(app) as client:
+        body = client.get("/api/weather", headers=auth_headers).json()
+        assert body["location"] == "101010100"
+        assert body["scan_interval"] == 600
+
+        updated = client.patch(
+            "/api/weather", json={"location": "new-loc"}, headers=auth_headers
+        ).json()
+        assert updated["location"] == "new-loc"
+        assert config.weather.location == "new-loc"
+
+        assert (
+            client.patch("/api/weather", json={"bogus": 1}, headers=auth_headers).status_code
+            == 422
+        )
+
+
+def test_weather_entities_exposed(config, devices, auth_headers):
+    config.weather = WeatherConfig(api_key="k", location="101010100")
+    app = make_app(config, devices)
+    with TestClient(app) as client:
+        response = client.get("/api/entities", headers=auth_headers).json()
+        ids = {entity["entity_id"] for entity in response}
+        assert "sensor.weather_temperature" in ids
+        assert "sensor.weather_condition" in ids
+
+
+def test_rule_fires_switch_on_sensor_change(config, devices, auth_headers):
+    import time
+
+    config.rules = [
+        RuleConfig(
+            id="auto_lock",
+            numeric=[NumericCondition(entity="sensor.warning", above=25)],
+            actions=[ActionConfig(entity="switch.lock", state="on")],
+        )
+    ]
+    app = make_app(config, devices)
+    with TestClient(app) as client:
+        rules = client.get("/api/rules", headers=auth_headers).json()
+        assert rules[0]["state"]["fired"] is False
+
+        # Set the register so the sensor reads 30, then wake the sensor poller to
+        # poll immediately (it runs in the app's event loop via notify_change).
+        devices[0].registers[15] = 30
+        system = client.app.state.system
+        poller = system.sensors["sensor.warning"]
+        poller.notify_change()
+
+        deadline = time.monotonic() + 3
+        fired = False
+        while time.monotonic() < deadline:
+            rules = client.get("/api/rules", headers=auth_headers).json()
+            if rules[0]["state"]["fired"]:
+                fired = True
+                break
+            time.sleep(0.05)
+        assert fired, "rule did not fire"
+        assert devices[0].coils[2] is True

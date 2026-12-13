@@ -15,68 +15,118 @@ modbus:
     host: 10.0.0.30
     port: 502
     slave: 1
+    timeout: 5.0
+    reconnect_interval: 5.0
     switches:
-      - id: unit_door_locker1
-        name: Unit Door Locker 1
-        type: coil
-        address: 2
-        command_on: 1
-        command_off: 0
-        verify_delay: 1
-        scan_interval: 30
-      - id: unit_door_locker2
-        name: Unit Door Locker 2
-        type: coil
-        address: 0
-        command_on: 1
-        command_off: 0
-        verify_delay: 10
-        scan_interval: 30
-
+    - id: unit_door_locker1
+      name: Unit Door Locker 1
+      type: coil
+      address: 2
+      command_on: 1
+      command_off: 0
+      verify_delay: 1.0
+      scan_interval: 30.0
+    - id: unit_door_locker2
+      name: Unit Door Locker 2
+      type: coil
+      address: 0
+      command_on: 1
+      command_off: 0
+      verify_delay: 10.0
+      scan_interval: 30.0
+    sensors: []
   - name: panasonic_exchanger
     host: 10.0.0.22
     port: 8899
     slave: 1
+    timeout: 5.0
+    reconnect_interval: 5.0
     switches:
-      - id: exchanger_state
-        name: Exchanger State
-        type: holding
-        address: 1
-        command_on: 1
-        command_off: 0
-        verify_delay: 1
-        scan_interval: 30
+    - id: exchanger_state
+      name: Exchanger State
+      type: holding
+      address: 1
+      command_on: 1
+      command_off: 0
+      verify_delay: 1.0
+      scan_interval: 30.0
     sensors:
-      - id: exchanger_warning_value
-        name: Exchanger Warning Value
-        address: 15
-        data_type: int16
-        scan_interval: 10
-      - id: exchanger_filter_life
-        name: Exchanger Filter Life
-        address: 13
-        data_type: int16
-        unit: H
-        scan_interval: 10
-      - id: exchanger_timer
-        name: Exchanger Timer
-        address: 17
-        data_type: custom
-        count: 3
-        struct: "=BBBBBB"
-        scan_interval: 10
-      - id: exchanger_mode
-        name: Exchanger Mode
-        address: 2
-        data_type: int16
-        scan_interval: 10
-      - id: exchanger_speed
-        name: Exchanger Speed
-        address: 3
-        data_type: int16
-        scan_interval: 10
-      - id: exchanger_filter_period
-        name: Exchanger Filter Period
-        address: 14
-        data_type: int16
-        scan_interval: 10
+    - id: exchanger_warning_value
+      name: Exchanger Warning Value
+      address: 15
+      data_type: int16
+      scan_interval: 10.0
+      scale: 1.0
+      options: {}
+    - id: exchanger_filter_life
+      name: Exchanger Filter Life
+      address: 13
+      data_type: int16
+      unit: H
+      scan_interval: 10.0
+      scale: 1.0
+      options: {}
+    - id: exchanger_timer
+      name: Exchanger Timer
+      address: 17
+      data_type: custom
+      count: 3
+      struct: =BBBBBB
+      scan_interval: 10.0
+      scale: 1.0
+      options: {}
+    - id: exchanger_mode
+      name: Exchanger Mode
+      address: 2
+      data_type: int16
+      scan_interval: 10.0
+      scale: 1.0
+      options: {}
+    - id: exchanger_speed
+      name: Exchanger Speed
+      address: 3
+      data_type: int16
+      scan_interval: 10.0
+      scale: 1.0
+      options: {}
+    - id: exchanger_filter_period
+      name: Exchanger Filter Period
+      address: 14
+      data_type: int16
+      scan_interval: 10.0
+      scale: 1.0
+      options: {}
+rules:
+  - match: all
+    time:
+      at: '22:00'
+      days: []
+    numeric:
+    - entity: sensor.exchanger_warning_value
+      above: 30.0
+    switch: []
+    weather: []
+    id: close_locker_on_high_temp
+    name: Close locker when room is too hot
+    enabled: false
+    actions:
+    - entity: switch.unit_door_locker1
+      state: 'off'
+  - match: all
+    time:
+      at: '17:00'
+      days: []
+    numeric: []
+    switch: []
+    weather: []
+    id: automation_44203a8f9b9c456b8cee813e90774fe9
+    name: turn exchanger off @ 5:00 PM
+    enabled: true
+    actions:
+    - entity: switch.exchanger_state
+      state: 'off'
+weather:
+  api_key: your-qweather-api-key
+  location: '101190101'
+  host: https://p22tut8q6v.re.qweatherapi.com
+  scan_interval: 900.0

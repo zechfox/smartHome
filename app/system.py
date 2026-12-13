@@ -1,4 +1,4 @@
-"""Wires configuration, state store and Modbus entities together."""
+"""Wires configuration, state store, Modbus entities, weather and rules together."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any, Optional
 
 from app.config import (
+    ActionConfig,
     AppConfig,
     ModbusDeviceConfig,
     SensorConfig,
@@ -18,7 +19,9 @@ from app.config import (
 from app.modbus.client import ModbusDevice
 from app.modbus.sensor import SensorPoller
 from app.modbus.switch import ModbusSwitch
+from app.rules import RuleScheduler, evaluate_conditions, parse_now
 from app.state import Entity, StateStore
+from app.weather import WeatherPoller, weather_entities
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,8 @@ SWITCH_FIELDS = frozenset(
 )
 SENSOR_FIELDS = frozenset({"address", "scan_interval", "scale", "precision", "unit", "name"})
 DEVICE_FIELDS = frozenset({"host", "port", "slave", "timeout", "reconnect_interval"})
+RULE_FIELDS = frozenset({"enabled", "name"})
+WEATHER_FIELDS = frozenset({"api_key", "location", "host", "scan_interval"})
 
 
 def _switch_attributes(device_name: str, cfg: SwitchConfig) -> dict[str, Any]:
@@ -77,6 +82,8 @@ class SmartHomeSystem:
         self.devices: dict[str, ModbusDevice] = {}
         self.switches: dict[str, ModbusSwitch] = {}
         self.sensors: dict[str, SensorPoller] = {}
+        self.weather: Optional[WeatherPoller] = None
+        self.rules: Optional[RuleScheduler] = None
         self._device_factory = device_factory or ModbusDevice
         self._tasks: list[asyncio.Task[None]] = []
         self._shutdown_event: Optional[asyncio.Event] = None
@@ -101,9 +108,18 @@ class SmartHomeSystem:
             self._tasks.append(
                 asyncio.create_task(poller.run(), name=f"poll:{poller.entity_id}")
             )
+        if self.weather is not None:
+            await self.weather.poll_once()  # first fetch immediately, not after a full interval
+            self._tasks.append(
+                asyncio.create_task(self.weather.run(), name="poll:weather")
+            )
+        if self.rules is not None:
+            await self.rules.start()
 
     async def stop(self) -> None:
         self.shutdown_event.set()
+        if self.rules is not None:
+            await self.rules.stop()
         for task in self._tasks:
             task.cancel()
         if self._tasks:
@@ -135,6 +151,105 @@ class SmartHomeSystem:
         entity = self.store.get(entity_id)
         assert entity is not None
         return entity
+
+    async def _execute_action(self, action: ActionConfig) -> None:
+        """Run one rule action: set a switch (optionally with a pulse duration)."""
+        switch = self.switches[action.entity]
+        if action.state == "on":
+            await switch.turn_on(action.duration)
+        else:
+            await switch.turn_off()
+
+    def list_rules(self) -> list[dict[str, Any]]:
+        """Return the configured rules with their runtime state."""
+        if self.rules is None:
+            return []
+        return [
+            {
+                "id": engine.config.id,
+                "name": engine.config.display_name,
+                "enabled": engine.config.enabled,
+                "match": engine.config.match,
+                "time": engine.config.time.model_dump() if engine.config.time else None,
+                "numeric": [cond.model_dump() for cond in engine.config.numeric],
+                "switch": [cond.model_dump() for cond in engine.config.switch],
+                "weather": [cond.model_dump() for cond in engine.config.weather],
+                "actions": [action.model_dump() for action in engine.config.actions],
+                "state": engine.state,
+            }
+            for engine in self.rules.engines
+        ]
+
+    async def update_rule(self, rule_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        """Update editable fields of a rule (currently ``enabled`` and ``name``)."""
+        if self.rules is None:
+            raise KeyError(rule_id)
+        engine = next(
+            (engine for engine in self.rules.engines if engine.config.id == rule_id), None
+        )
+        if engine is None:
+            raise KeyError(rule_id)
+        validated_update(engine.config, updates, allowed=RULE_FIELDS)
+        save_config(self.config)
+        return next(rule for rule in self.list_rules() if rule["id"] == rule_id)
+
+    def evaluate_rule_playground(
+        self,
+        rule_id: str,
+        overrides: Optional[dict[str, Any]] = None,
+        now: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Dry-run one rule's conditions (no actions executed).
+
+        Returns a per-condition breakdown plus the overall all/any result.
+        ``overrides`` maps entity ids to fake values used instead of the live
+        state, and ``now`` simulates the clock (``HH:MM`` or ISO 8601), for
+        what-if testing.
+        """
+        if self.rules is None:
+            raise KeyError(rule_id)
+        engine = next(
+            (engine for engine in self.rules.engines if engine.config.id == rule_id), None
+        )
+        if engine is None:
+            raise KeyError(rule_id)
+        simulated_now = parse_now(now) if now else None
+        results, holds = evaluate_conditions(
+            engine.config,
+            self.store,
+            overrides=overrides,
+            now=simulated_now,
+            now_overridden=simulated_now is not None,
+        )
+        return {
+            "rule_id": rule_id,
+            "name": engine.config.display_name,
+            "match": engine.config.match,
+            "enabled": engine.config.enabled,
+            "holds": holds,
+            "would_fire": holds and not engine.state["fired"],
+            "now": simulated_now.isoformat() if simulated_now else None,
+            "conditions": [result.to_dict() for result in results],
+            "actions": [action.model_dump() for action in engine.config.actions],
+        }
+
+    def list_weather(self) -> Optional[dict[str, Any]]:
+        if self.weather is None:
+            return None
+        return {
+            "api_key": self.weather.config.api_key,
+            "location": self.weather.config.location,
+            "host": self.weather.config.host,
+            "scan_interval": self.weather.config.scan_interval,
+        }
+
+    async def update_weather(self, updates: dict[str, Any]) -> dict[str, Any]:
+        if self.weather is None:
+            raise KeyError("weather")
+        validated_update(self.weather.config, updates, allowed=WEATHER_FIELDS)
+        save_config(self.config)
+        self.weather.notify_change()
+        return self.list_weather()
 
     def device_status(self) -> list[dict[str, Any]]:
         return [
@@ -230,3 +345,22 @@ class SmartHomeSystem:
                     )
                 )
                 self.sensors[entity_id] = SensorPoller(device, sensor_config, self.store)
+
+        if self.config.weather is not None:
+            self.weather = WeatherPoller(self.config.weather, self.store)
+            for entity_id, display_name in weather_entities():
+                self.store.add(
+                    Entity(
+                        entity_id=entity_id,
+                        name=display_name,
+                        domain="sensor",
+                        attributes={"device": "weather"},
+                    )
+                )
+
+        if self.config.rules:
+            self.rules = RuleScheduler(
+                self.config.rules,
+                self.store,
+                execute_action=self._execute_action,
+            )

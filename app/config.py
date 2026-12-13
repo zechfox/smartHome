@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from datetime import datetime
 from pathlib import Path
@@ -94,6 +95,18 @@ class ModbusDeviceConfig(BaseModel):
     sensors: list[SensorConfig] = Field(default_factory=list)
 
 
+def parse_duration(value: str) -> float:
+    """Parse a compact duration like ``30m``, ``2h``, ``90s`` into seconds."""
+    text = value.strip().lower()
+    for suffix, multiplier in (("h", 3600), ("m", 60), ("s", 1)):
+        if text.endswith(suffix) and text[:-1].strip().lstrip("-").isdigit():
+            return float(text[:-1]) * multiplier
+    try:
+        return float(text)
+    except ValueError as exc:
+        raise ValueError(f"invalid duration: {value!r}") from exc
+
+
 class TimeCondition(BaseModel):
     """Time-of-day trigger: either a fixed daily time or an interval."""
 
@@ -113,6 +126,10 @@ class TimeCondition(BaseModel):
                 datetime.strptime(self.at, "%H:%M")
             except ValueError as exc:
                 raise ValueError(f"invalid time 'at': {self.at!r} (expected HH:MM)") from exc
+        if self.every is not None:
+            seconds = parse_duration(self.every)
+            if not math.isfinite(seconds) or seconds <= 0:
+                raise ValueError("a time interval must be a positive, finite duration")
         if self.days and self.at is None:
             raise ValueError("days is only valid with a fixed 'at' time")
         if any(day < 0 or day > 6 for day in self.days):
@@ -181,7 +198,7 @@ class ActionConfig(BaseModel):
 class RuleConfig(BaseModel):
     """One automation rule: when the conditions hold, run the actions."""
 
-    id: str
+    id: str = Field(min_length=1)
     name: Optional[str] = None
     enabled: bool = True
     #: "all" = every condition must hold; "any" = at least one.
@@ -270,6 +287,8 @@ class AppConfig(BaseModel):
                     raise ValueError(
                         f"rule '{rule.id}' references unknown entity '{action.entity}'"
                     )
+                if not action.entity.startswith("switch."):
+                    raise ValueError(f"rule '{rule.id}' action must target a switch")
         return self
 
 

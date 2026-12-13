@@ -33,6 +33,7 @@ from app.config import (
     SwitchStateCondition,
     TimeCondition,
     WeatherCondition,
+    parse_duration,
 )
 from app.state import StateStore
 
@@ -104,21 +105,6 @@ class ConditionResult:
             "overridden": self.overridden,
             "available": self.available,
         }
-
-
-def parse_duration(value: str) -> float:
-    """Parse a compact duration like ``30m``, ``2h``, ``90s`` into seconds."""
-    text = value.strip().lower()
-    if text.endswith("h") and text[:-1].strip().lstrip("-").isdigit():
-        return float(text[:-1]) * 3600
-    if text.endswith("m") and text[:-1].strip().lstrip("-").isdigit():
-        return float(text[:-1]) * 60
-    if text.endswith("s") and text[:-1].strip().lstrip("-").isdigit():
-        return float(text[:-1])
-    try:
-        return float(text)
-    except ValueError as exc:
-        raise ValueError(f"invalid duration: {value!r}") from exc
 
 
 _TIME_ONLY = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
@@ -379,7 +365,7 @@ class RuleEngine:
             return float("inf")
         now = _utcnow()
         if t.every:
-            return max(_next_boundary(now, parse_duration(t.every)) - now, 0.0)
+            return max((_next_boundary(now, parse_duration(t.every)) - now).total_seconds(), 0.0)
         hour, minute = (int(part) for part in t.at.split(":"))
         return _seconds_until_local_time(now, hour, minute, t.days)
 
@@ -466,6 +452,26 @@ class RuleScheduler:
         ]
         self._queue: Optional[asyncio.Queue[dict[str, Any]]] = None
         self._queue_task: Optional[asyncio.Task[None]] = None
+        self._lock = asyncio.Lock()
+
+    async def set_rule(self, rule: RuleConfig) -> None:
+        """Start a new or edited rule without resetting other rules' fired state."""
+        async with self._lock:
+            engine = RuleEngine(rule, self.store, execute_action=self._execute_action)
+            for index, existing in enumerate(self.engines):
+                if existing.config.id == rule.id:
+                    await existing.stop()
+                    self.engines[index] = engine
+                    break
+            else:
+                self.engines.append(engine)
+            await engine.start()
+
+    async def remove_rule(self, rule_id: str) -> None:
+        async with self._lock:
+            engine = next(engine for engine in self.engines if engine.config.id == rule_id)
+            await engine.stop()
+            self.engines.remove(engine)
 
     async def start(self) -> None:
         self._queue = self.store.subscribe()
@@ -491,6 +497,7 @@ class RuleScheduler:
             if payload.get("type") != "state_changed":
                 continue
             entity_id = payload.get("entity", {}).get("entity_id", "")
-            for engine in self.engines:
-                if engine.enabled and engine.depends_on(entity_id):
-                    await engine.evaluate(reason=f"change:{entity_id}")
+            async with self._lock:
+                for engine in self.engines:
+                    if engine.enabled and engine.depends_on(entity_id):
+                        await engine.evaluate(reason=f"change:{entity_id}")

@@ -124,6 +124,17 @@ def create_api_router(system: SmartHomeSystem, token: str) -> APIRouter:
     async def list_rules() -> list[dict[str, Any]]:
         return system.list_rules()
 
+    @router.post(
+        "/rules", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_token)]
+    )
+    async def create_rule(body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return await system.create_rule(body)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
+
     @router.patch("/rules/{rule_id}", dependencies=[Depends(require_token)])
     async def patch_rule(rule_id: str, body: dict[str, Any]) -> dict[str, Any]:
         if not body:
@@ -140,6 +151,19 @@ def create_api_router(system: SmartHomeSystem, token: str) -> APIRouter:
         except (ValueError, ValidationError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
+
+    @router.delete(
+        "/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT,
+        dependencies=[Depends(require_token)],
+    )
+    async def delete_rule(rule_id: str) -> None:
+        try:
+            await system.delete_rule(rule_id)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"unknown rule: {rule_id}",
             ) from exc
 
     @router.post("/playground/rules/{rule_id}", dependencies=[Depends(require_token)])

@@ -12,7 +12,8 @@ handful of devices (door lockers + a Panasonic heat exchanger).
 - Weather integration (QWeather, China-friendly) exposed as live sensor entities
 - REST API protected by a bearer token
 - Web dashboard with live WebSocket updates and polling fallback
-- Runtime editing of device/entity settings from the dashboard, persisted back to `config.yaml`
+- Create, edit and delete automations and their condition triggers from the dashboard
+- Runtime editing of device/entity settings and automations, persisted back to `config.yaml`
 - Runs in a single process; no database, no add-ons
 
 ## Quick start
@@ -82,7 +83,18 @@ after it is turned on (from the dashboard or the API). The `duration` field in a
 ## Automation rules
 
 Rules watch the entity state store (and the clock) and run actions when their
-conditions hold. Define them under a top-level `rules:` key:
+conditions hold. Use **New automation** in the **Automations** or **Playground**
+tab, including when no rules exist yet. Add time, sensor threshold, switch-state
+or weather conditions, choose whether all or any must pass, and select switch
+actions. New automations start disabled so you can save and test them first.
+Enable them from their card or the editor when ready.
+
+Use the card's edit button or **Edit conditions & actions** in the Playground
+to change or delete an automation. Changes are saved to `config.yaml` and apply
+without restarting the server. Saving an enabled automation can run its actions
+immediately if its conditions hold.
+
+Rules can also be defined under a top-level `rules:` key:
 
 ```yaml
 rules:
@@ -133,7 +145,9 @@ rules:
 The **Playground** on the dashboard (and the API endpoint below) lets you verify
 a rule's conditions **without running its actions** — nothing is ever switched.
 
-- Pick a rule from the dropdown. Each condition is shown with its operator, the
+- Create an automation with **New automation**, or pick a rule from the dropdown.
+  Use **Edit conditions & actions** to manage its triggers and actions.
+  Each condition is shown with its operator, the
   current live value, and whether it passes (PASS/FAIL), plus the overall
   `match: all`/`any` verdict and which actions *would* run.
 - **What-if overrides**: type a fake value into any referenced entity's field
@@ -152,7 +166,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 ```
 
 Response: per-condition `passed`/`operator`/`used`/`current`/`overridden`, the
-overall `holds`, and `would_fire` (holds and the rule is not already fired).
+overall `holds`, and `would_fire` (holds, the rule is enabled, and it has not
+already fired). Disabled rules can still be evaluated to test their conditions.
 
 ### Weather (QWeather)
 
@@ -191,7 +206,9 @@ All endpoints except `/api/health` require `Authorization: Bearer <api_token>`.
 | PATCH | `/api/devices/{device_name}` | Update device settings (host/port/slave/timeout/reconnect_interval) |
 | PATCH | `/api/entities/{entity_id}` | Update entity settings (address/scan_interval/scale/name/...) |
 | GET | `/api/rules` | List automation rules with runtime state |
-| PATCH | `/api/rules/{rule_id}` | Toggle a rule (`{"enabled": false}`) or rename it |
+| POST | `/api/rules` | Create an automation with an `id`, conditions and switch actions; set `"enabled": false` to test it first |
+| PATCH | `/api/rules/{rule_id}` | Edit name, enabled, match, time, numeric, switch, weather or actions; condition/action lists replace the existing lists |
+| DELETE | `/api/rules/{rule_id}` | Delete an automation and stop its rule engine |
 | POST | `/api/playground/rules/{rule_id}` | Dry-run a rule's conditions (no actions executed); `{"overrides": {...}, "now": "22:00"}` for what-if values and a simulated clock |
 | GET | `/api/weather` | Weather provider settings |
 | PATCH | `/api/weather` | Update weather settings (api_key/location/scan_interval) |
@@ -350,8 +367,9 @@ smart-home-ctl restart smart-home     # apply server.* changes
 - `modbus` device and entity settings can also be edited live from the
   dashboard; those updates take effect immediately and are written back to
   `config.yaml`.
-- Automation rules and weather settings are defined in `config.yaml`; rule
-  `enabled` can be toggled live from the dashboard (persisted to `config.yaml`).
+- Automations can be created, edited, enabled/disabled and deleted from the
+  dashboard, with changes persisted to `config.yaml`. Weather settings are
+  defined in `config.yaml` and can be edited from the dashboard.
 - `SMART_HOME_CONFIG` overrides the config path and `SMART_HOME_TOKEN`
   overrides the token, e.g. via
   `smart-home-ctl edit smart-home` (adds an override drop-in).

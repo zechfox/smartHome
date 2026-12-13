@@ -330,7 +330,7 @@
     letter-spacing: 0.9px;
     color: var(--muted);
   }
-  .field input {
+  .field input, .field select {
     width: 100%;
     padding: 9px 11px;
     border-radius: 8px;
@@ -340,7 +340,16 @@
     font-size: 13px;
     font-family: inherit;
   }
-  .field input:focus { outline: none; border-color: var(--accent); }
+  .field input:focus, .field select:focus { outline: none; border-color: var(--accent); }
+  .modal-card.rule-dialog-card { max-width: 720px; }
+  .rule-editor-section { margin-top: 22px; }
+  .rule-editor-row { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 10px 0; }
+  .rule-editor-row .field-grid { margin-top: 0; }
+  .editor-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .editor-toolbar h2 { margin: 0; flex: 1; }
+  .rule-days { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .rule-error { color: var(--danger); font-size: 13px; white-space: pre-wrap; }
+  .btn-danger { color: var(--danger); }
   .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
   .btn-primary {
     padding: 9px 16px;
@@ -563,6 +572,47 @@
   </div>
 </div>
 
+<div id="rule-dialog" class="modal hidden" aria-hidden="true">
+  <div class="modal-card rule-dialog-card" role="dialog" aria-modal="true" aria-labelledby="rule-dialog-title">
+    <div class="modal-head">
+      <h2 id="rule-dialog-title">New automation</h2>
+      <button class="btn-ghost" type="button" data-action="close-rule" aria-label="Close dialog">Close</button>
+    </div>
+    <form id="rule-form">
+      <div class="field-grid">
+        <label class="field"><span>Rule ID</span><input id="rule-id" required autocomplete="off"></label>
+        <label class="field"><span>Name</span><input id="rule-name" autocomplete="off"></label>
+        <label class="field"><span>Status</span><select id="rule-enabled"><option value="false">Disabled</option><option value="true">Enabled</option></select></label>
+        <label class="field"><span>Match conditions</span><select id="rule-match"><option value="all">All conditions</option><option value="any">Any condition</option></select></label>
+      </div>
+      <div class="rule-editor-section">
+        <div class="editor-toolbar">
+          <h2>Condition triggers</h2>
+          <button type="button" class="btn-ghost" data-add-condition="numeric">+ Sensor</button>
+          <button type="button" class="btn-ghost" data-add-condition="switch">+ Switch</button>
+          <button type="button" class="btn-ghost" data-add-condition="time">+ Time</button>
+          <button type="button" class="btn-ghost" data-add-condition="weather">+ Weather</button>
+        </div>
+        <div id="rule-conditions"></div>
+      </div>
+      <div class="rule-editor-section">
+        <div class="editor-toolbar">
+          <h2>Actions</h2>
+          <button type="button" class="btn-ghost" id="rule-add-action">+ Action</button>
+        </div>
+        <div id="rule-actions"></div>
+      </div>
+      <p class="modal-note">New automations start disabled. Save, test in the Playground, then enable when ready. Enabled automations can run immediately after saving.</p>
+      <p id="rule-error" class="rule-error" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost btn-danger" id="rule-delete">Delete automation</button>
+        <button type="button" class="btn-ghost" data-action="close-rule">Cancel</button>
+        <button type="submit" class="btn-primary" id="rule-save">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -585,6 +635,7 @@ let wsDelay = 1000;
 let lastFocused = null;
 let editingEntityId = null;
 let editingDeviceName = null;
+let editingRuleId = null;
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -780,10 +831,6 @@ function describeRule(rule) {
 
 function renderAutomations() {
   const wrap = $("#automation-section");
-  if (!rules.length) {
-    wrap.innerHTML = "";
-    return;
-  }
   const cards = rules.map((rule) => {
     const fired = rule.state && rule.state.fired;
     const state = rule.state ? rule.state.last_eval_reason : "";
@@ -797,16 +844,24 @@ function renderAutomations() {
             <h3>${escapeHtml(rule.name)}</h3>
             <p class="entity-id">${escapeHtml(rule.id)}</p>
           </div>
-          <button class="rule-toggle ${rule.enabled ? "on" : ""}" type="button" data-action="rule-toggle"
-                  aria-label="Toggle ${escapeHtml(rule.name)}">
-            <span></span>
-          </button>
+          <div class="card-actions">
+            <button class="icon-btn" type="button" data-action="edit-rule" data-rule-id="${escapeHtml(rule.id)}"
+                    aria-label="Edit ${escapeHtml(rule.name)}">${GEAR_ICON}</button>
+            <button class="rule-toggle ${rule.enabled ? "on" : ""}" type="button" data-action="rule-toggle"
+                    aria-label="Toggle ${escapeHtml(rule.name)}">
+              <span></span>
+            </button>
+          </div>
         </div>
         <p class="rule-desc">${escapeHtml(describeRule(rule))}</p>
         <div class="rule-status"><span class="dot"></span>${escapeHtml(status)}</div>
       </article>`;
   }).join("");
-  wrap.innerHTML = `<section><h2>Automations <span class="count">${rules.length}</span></h2><div class="grid">${cards}</div></section>`;
+  wrap.innerHTML = `<section>
+    <div class="editor-toolbar"><h2>Automations <span class="count">${rules.length}</span></h2>
+      <button type="button" class="btn-primary" data-action="new-rule">New automation</button></div>
+    ${rules.length ? `<div class="grid" style="margin-top:14px">${cards}</div>` : '<p class="pg-note">No automations yet. Create one to add condition triggers and actions.</p>'}
+  </section>`;
 }
 
 let dashTab = localStorage.getItem("smart-home-tab") || "devices";
@@ -875,7 +930,13 @@ function playgroundOverrideInput(entry) {
 function renderPlayground() {
   const wrap = $("#playground-section");
   if (!rules.length) {
-    wrap.innerHTML = "";
+    wrap.innerHTML = `<section>
+      <h2>Playground <span class="count">dry-run</span></h2>
+      <div class="playground">
+        <p class="pg-note">No automations yet. Create your first automation to add and test condition triggers.</p>
+        <button type="button" class="btn-primary" data-action="new-rule">New automation</button>
+      </div>
+    </section>`;
     return;
   }
   // Re-renders happen on every dashboard refresh; keep focus and caret on the
@@ -914,6 +975,8 @@ function renderPlayground() {
           <select id="pg-rule" aria-label="Rule">${options}</select>
           <button type="button" class="btn-primary" id="pg-evaluate">Evaluate</button>
           <button type="button" class="btn-ghost" id="pg-reset">Reset</button>
+          <button type="button" class="btn-ghost" data-action="edit-rule" data-rule-id="${escapeHtml(playgroundRuleId || "")}">Edit conditions &amp; actions</button>
+          <button type="button" class="btn-ghost" data-action="new-rule">New automation</button>
         </div>
         ${overrideInputs}
         <div class="pg-result">${resultHtml}</div>
@@ -939,8 +1002,10 @@ function renderPlayground() {
 }
 
 function renderPlaygroundResult(result) {
+  const outcome = !result.enabled ? "automation is disabled"
+    : result.would_fire ? "the rule would fire" : "already fired; waiting for reset";
   const verdict = result.holds
-    ? `<div class="pg-verdict pass"><span class="dot"></span>Conditions hold — the rule would fire</div>`
+    ? `<div class="pg-verdict pass"><span class="dot"></span>Conditions hold — ${outcome}</div>`
     : `<div class="pg-verdict fail"><span class="dot"></span>Conditions do NOT hold — the rule would not fire</div>`;
   const conds = (result.conditions || []).map((cond) => {
     const label = cond.type === "time" ? "time" : cond.entity;
@@ -970,13 +1035,13 @@ function renderPlaygroundResult(result) {
     : "";
   return `
     ${verdict}
-    <div class="pg-note">match: ${match} · would run: ${escapeHtml(actions || "(none)")}</div>
+    <div class="pg-note">match: ${match} · configured actions: ${escapeHtml(actions || "(none)")}</div>
     ${simulated}
     ${conds}`;
 }
 
 async function evaluatePlayground() {
-  const id = $("#pg-rule").value;
+  const id = $("#pg-rule")?.value;
   if (!id) return;
   const overrides = {};
   document.querySelectorAll("[data-pg-entity]").forEach((input) => {
@@ -993,8 +1058,10 @@ async function evaluatePlayground() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    playgroundResult = result;
-    renderPlayground();
+    if (playgroundRuleId === id) {
+      playgroundResult = result;
+      renderPlayground();
+    }
   } catch (error) {
     if (error.message !== "unauthorized") toast(`Playground: ${error.message}`);
   }
@@ -1086,10 +1153,15 @@ async function loadRules() {
   rules = await api("/api/rules");
   if (playgroundRuleId && !rules.some((entry) => entry.id === playgroundRuleId)) {
     playgroundRuleId = null;
+    playgroundResult = null;
+    playgroundOverrides = {};
+    playgroundNow = "";
   }
   if (!playgroundRuleId && rules.length) {
     playgroundRuleId = rules[0].id;
   }
+  if (dashTab === "automations") renderAutomations();
+  if (dashTab === "playground") renderPlayground();
 }
 
 function startPolling() {
@@ -1290,6 +1362,267 @@ const ENTITY_FIELDS = {
     { key: "unit", label: "Unit", type: "text", attr: ["unit_of_measurement", "unit"], nullable: true },
   ],
 };
+
+function ruleInput(label, key, value = "", type = "text", attributes = "") {
+  return `<label class="field"><span>${label}</span>
+    <input data-rule-field="${key}" type="${type}" value="${escapeHtml(value ?? "")}" ${attributes}>
+  </label>`;
+}
+
+function ruleSelect(label, key, options, selected) {
+  return `<label class="field"><span>${label}</span><select data-rule-field="${key}" required>
+    ${options.map(([value, text]) => `<option value="${escapeHtml(value)}"${value === selected ? " selected" : ""}>${escapeHtml(text)}</option>`).join("")}
+  </select></label>`;
+}
+
+function ruleEntityOptions(domain, selected, weather = false) {
+  const options = new Map();
+  for (const entity of entities.values()) {
+    if (entity.domain === domain && (!weather || entity.entity_id.startsWith("sensor.weather_"))) {
+      options.set(entity.entity_id, `${entity.name} (${entity.entity_id})`);
+    }
+  }
+  if (weather) {
+    for (const key of [...WEATHER_TILES.map((tile) => tile.key), "condition", "today_condition"]) {
+      const id = `sensor.weather_${key}`;
+      if (!options.has(id)) options.set(id, id);
+    }
+  }
+  if (selected && !options.has(selected)) options.set(selected, selected);
+  return [["", `Choose a ${domain}`], ...options.entries()];
+}
+
+const RULE_STATES = [["on", "On"], ["off", "Off"]];
+
+function addRuleCondition(kind, condition = {}) {
+  const row = document.createElement("div");
+  row.className = "rule-editor-row";
+  row.dataset.condition = kind;
+  let fields;
+  if (kind === "time") {
+    if ($('[data-condition="time"]')) {
+      $("#rule-error").textContent = "An automation can have one time condition.";
+      return;
+    }
+    fields = ruleSelect("Schedule", "schedule", [["at", "At a time"], ["every", "Repeat interval"]], condition.every ? "every" : "at")
+      + ruleInput("Time", "at", condition.at || "", "time", 'required data-time-mode="at"')
+      + ruleInput("Interval (e.g. 30m, 2h)", "every", condition.every || "", "text", 'required data-time-mode="every"');
+  } else {
+    const domain = kind === "switch" ? "switch" : "sensor";
+    fields = ruleSelect(kind === "switch" ? "Switch" : "Sensor", "entity", ruleEntityOptions(domain, condition.entity, kind === "weather"), condition.entity || "");
+    if (kind === "numeric") {
+      fields += ruleInput("Above", "above", condition.above, "number", 'step="any"')
+        + ruleInput("Below", "below", condition.below, "number", 'step="any"');
+    } else if (kind === "switch") {
+      fields += ruleSelect("Required state", "state", RULE_STATES, condition.state || "on");
+    } else {
+      const operator = condition.above != null ? "above" : condition.below != null ? "below" : "equals";
+      fields += ruleSelect("Comparison", "operator", [["equals", "Equals"], ["above", "Above"], ["below", "Below"]], operator)
+        + ruleInput("Value", "value", condition[operator], operator === "equals" ? "text" : "number", 'required step="any"');
+    }
+  }
+  const days = kind === "time"
+    ? `<div class="rule-days">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, index) => `<label><input type="checkbox" data-rule-day="${index}"${(condition.days || []).includes(index) ? " checked" : ""}> ${day}</label>`).join("")}</div>
+       <p class="pg-note" data-time-note>Leave days unchecked for every day.</p>`
+    : "";
+  row.innerHTML = `<div class="editor-toolbar"><h2>${kind === "numeric" ? "Sensor threshold" : kind}</h2>
+      <button type="button" class="btn-ghost" data-action="remove-rule-row">Remove condition</button></div>
+    <div class="field-grid" style="margin-top:10px">${fields}</div>${days}`;
+  $("#rule-conditions").append(row);
+  if (kind === "time") updateRuleTimeFields(row);
+}
+
+function updateRuleTimeFields(row) {
+  const mode = row.querySelector('[data-rule-field="schedule"]').value;
+  row.querySelectorAll("[data-time-mode]").forEach((input) => {
+    input.disabled = input.dataset.timeMode !== mode;
+    input.closest("label").classList.toggle("hidden", input.disabled);
+  });
+  row.querySelector(".rule-days").classList.toggle("hidden", mode !== "at");
+  row.querySelector("[data-time-note]").classList.toggle("hidden", mode !== "at");
+  row.querySelectorAll("[data-rule-day]").forEach((input) => { input.disabled = mode !== "at"; });
+}
+
+function addRuleAction(action = {}) {
+  const row = document.createElement("div");
+  row.className = "rule-editor-row";
+  row.dataset.ruleAction = "";
+  row.innerHTML = `<div class="field-grid">
+      ${ruleSelect("Switch", "entity", ruleEntityOptions("switch", action.entity), action.entity || "")}
+      ${ruleSelect("Set state", "state", RULE_STATES, action.state || "on")}
+      ${ruleInput("Auto-off after (seconds)", "duration", action.duration, "number", 'min="0.001" step="any"')}
+    </div><button type="button" class="btn-ghost" data-action="remove-rule-row" style="margin-top:10px">Remove action</button>`;
+  $("#rule-actions").append(row);
+}
+
+function openRuleDialog(ruleId = null) {
+  const rule = rules.find((entry) => entry.id === ruleId);
+  if (ruleId && !rule) return;
+  editingRuleId = ruleId;
+  $("#rule-dialog-title").textContent = rule ? "Edit automation" : "New automation";
+  $("#rule-id").value = rule ? rule.id : "";
+  $("#rule-id").disabled = !!rule;
+  $("#rule-name").value = rule ? rule.name : "";
+  $("#rule-enabled").value = String(rule ? rule.enabled : false);
+  $("#rule-match").value = rule ? rule.match : "all";
+  $("#rule-error").textContent = "";
+  $("#rule-delete").classList.toggle("hidden", !rule);
+  $("#rule-conditions").innerHTML = "";
+  $("#rule-actions").innerHTML = "";
+  if (rule) {
+    if (rule.time) addRuleCondition("time", rule.time);
+    for (const kind of ["numeric", "switch", "weather"]) {
+      for (const condition of rule[kind] || []) addRuleCondition(kind, condition);
+    }
+    for (const action of rule.actions || []) addRuleAction(action);
+  } else {
+    addRuleAction();
+  }
+  lastFocused = document.activeElement;
+  const wrap = $("#rule-dialog");
+  wrap.classList.remove("hidden");
+  wrap.setAttribute("aria-hidden", "false");
+  (rule ? $("#rule-name") : $("#rule-id")).focus();
+}
+
+function closeRuleDialog() {
+  const wrap = $("#rule-dialog");
+  wrap.classList.add("hidden");
+  wrap.setAttribute("aria-hidden", "true");
+  editingRuleId = null;
+  if (lastFocused && document.contains(lastFocused)) lastFocused.focus();
+}
+
+function readRuleForm() {
+  const rule = {
+    name: $("#rule-name").value.trim() || null,
+    enabled: $("#rule-enabled").value === "true",
+    match: $("#rule-match").value,
+    time: null, numeric: [], switch: [], weather: [], actions: [],
+  };
+  const value = (row, key) => row.querySelector(`[data-rule-field="${key}"]`).value.trim();
+  for (const row of $("#rule-conditions").children) {
+    const kind = row.dataset.condition;
+    if (kind === "time") {
+      const mode = value(row, "schedule");
+      rule.time = { [mode]: value(row, mode) };
+      if (mode === "at") rule.time.days = [...row.querySelectorAll("[data-rule-day]:checked")].map((input) => Number(input.dataset.ruleDay));
+      continue;
+    }
+    const condition = { entity: value(row, "entity") };
+    if (kind === "numeric") {
+      for (const key of ["above", "below"]) {
+        if (value(row, key) !== "") condition[key] = Number(value(row, key));
+      }
+      if (condition.above == null && condition.below == null) throw new Error("Set an above or below threshold for each sensor condition.");
+    } else if (kind === "switch") {
+      condition.state = value(row, "state");
+    } else {
+      const operator = value(row, "operator");
+      condition[operator] = operator === "equals" ? value(row, "value") : Number(value(row, "value"));
+    }
+    rule[kind].push(condition);
+  }
+  if (!rule.time && !rule.numeric.length && !rule.switch.length && !rule.weather.length) {
+    throw new Error("Add at least one condition trigger.");
+  }
+  for (const row of $("#rule-actions").children) {
+    const action = { entity: value(row, "entity"), state: value(row, "state") };
+    if (value(row, "duration") !== "") action.duration = Number(value(row, "duration"));
+    rule.actions.push(action);
+  }
+  if (!rule.actions.length) throw new Error("Add at least one action.");
+  return rule;
+}
+
+async function saveRule() {
+  const id = editingRuleId;
+  $("#rule-error").textContent = "";
+  $("#rule-save").disabled = true;
+  $("#rule-delete").disabled = true;
+  try {
+    const body = readRuleForm();
+    if (id === null) body.id = $("#rule-id").value.trim();
+    const updated = await api(id === null ? "/api/rules" : `/api/rules/${encodeURIComponent(id)}`, {
+      method: id === null ? "POST" : "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    rules = id === null ? [...rules, updated] : rules.map((entry) => entry.id === id ? updated : entry);
+    playgroundRuleId = updated.id;
+    playgroundResult = null;
+    playgroundOverrides = {};
+    playgroundNow = "";
+    closeRuleDialog();
+    renderAll();
+    toast("Automation saved");
+  } catch (error) {
+    if (error.message !== "unauthorized") $("#rule-error").textContent = error.message;
+  } finally {
+    $("#rule-save").disabled = false;
+    $("#rule-delete").disabled = false;
+  }
+}
+
+async function deleteRule() {
+  const id = editingRuleId;
+  if (!id || !confirm(`Delete automation "${$("#rule-name").value || id}"?`)) return;
+  $("#rule-save").disabled = true;
+  $("#rule-delete").disabled = true;
+  try {
+    await api(`/api/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
+    rules = rules.filter((entry) => entry.id !== id);
+    playgroundRuleId = rules[0]?.id || null;
+    playgroundResult = null;
+    playgroundOverrides = {};
+    playgroundNow = "";
+    closeRuleDialog();
+    renderAll();
+    toast("Automation deleted");
+  } catch (error) {
+    if (error.message !== "unauthorized") $("#rule-error").textContent = error.message;
+  } finally {
+    $("#rule-save").disabled = false;
+    $("#rule-delete").disabled = false;
+  }
+}
+
+$("#rule-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveRule();
+});
+
+$("#rule-delete").addEventListener("click", deleteRule);
+$("#rule-add-action").addEventListener("click", () => addRuleAction());
+
+document.addEventListener("click", (event) => {
+  if (event.target.closest('[data-action="new-rule"]')) {
+    openRuleDialog();
+    return;
+  }
+  const edit = event.target.closest('[data-action="edit-rule"]');
+  if (edit) {
+    openRuleDialog(edit.dataset.ruleId);
+    return;
+  }
+  const add = event.target.closest("[data-add-condition]");
+  if (add) {
+    addRuleCondition(add.dataset.addCondition);
+    return;
+  }
+  const remove = event.target.closest('[data-action="remove-rule-row"]');
+  if (remove) remove.closest(".rule-editor-row").remove();
+  if (event.target.closest('[data-action="close-rule"]') || event.target === $("#rule-dialog")) closeRuleDialog();
+});
+
+$("#rule-conditions").addEventListener("change", (event) => {
+  const row = event.target.closest(".rule-editor-row");
+  if (event.target.dataset.ruleField === "schedule") updateRuleTimeFields(row);
+  if (event.target.dataset.ruleField === "operator") {
+    const input = row.querySelector('[data-rule-field="value"]');
+    input.type = event.target.value === "equals" ? "text" : "number";
+  }
+});
 
 function fieldValue(entity, field) {
   if (field.key === "name") return entity.name === null || entity.name === undefined ? "" : String(entity.name);
@@ -1494,12 +1827,13 @@ async function saveDevice() {
 }
 
 function hideDialogs() {
-  for (const wrap of [$("#entity-dialog"), $("#device-dialog"), $("#weather-dialog")]) {
+  for (const wrap of [$("#entity-dialog"), $("#device-dialog"), $("#weather-dialog"), $("#rule-dialog")]) {
     wrap.classList.add("hidden");
     wrap.setAttribute("aria-hidden", "true");
   }
   editingEntityId = null;
   editingDeviceName = null;
+  editingRuleId = null;
 }
 
 function openEntityDialog(entityId) {
@@ -1629,17 +1963,19 @@ document.addEventListener("keydown", (event) => {
   const entityOpen = !$("#entity-dialog").classList.contains("hidden");
   const deviceOpen = !$("#device-dialog").classList.contains("hidden");
   const weatherOpen = !$("#weather-dialog").classList.contains("hidden");
+  const ruleOpen = !$("#rule-dialog").classList.contains("hidden");
   if (event.key === "Escape") {
     if (entityOpen) closeEntityDialog();
     else if (deviceOpen) closeDeviceDialog();
     else if (weatherOpen) closeWeatherDialog();
+    else if (ruleOpen) closeRuleDialog();
     return;
   }
   if (event.key !== "Tab") return;
-  const container = entityOpen ? $("#entity-dialog") : deviceOpen ? $("#device-dialog") : weatherOpen ? $("#weather-dialog") : null;
+  const container = entityOpen ? $("#entity-dialog") : deviceOpen ? $("#device-dialog") : weatherOpen ? $("#weather-dialog") : ruleOpen ? $("#rule-dialog") : null;
   if (!container) return;
   const focusables = [...container.querySelectorAll("button, input, select, textarea, [href], [tabindex]:not([tabindex=\"-1\"])")]
-    .filter((element) => !element.disabled);
+    .filter((element) => !element.disabled && element.getClientRects().length);
   if (!focusables.length) return;
   const first = focusables[0];
   const last = focusables[focusables.length - 1];

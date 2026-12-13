@@ -11,6 +11,7 @@ from app.config import (
     ActionConfig,
     AppConfig,
     ModbusDeviceConfig,
+    RuleConfig,
     SensorConfig,
     SwitchConfig,
     save_config,
@@ -40,7 +41,9 @@ SWITCH_FIELDS = frozenset(
 )
 SENSOR_FIELDS = frozenset({"address", "scan_interval", "scale", "precision", "unit", "name"})
 DEVICE_FIELDS = frozenset({"host", "port", "slave", "timeout", "reconnect_interval"})
-RULE_FIELDS = frozenset({"enabled", "name"})
+RULE_FIELDS = frozenset(
+    {"enabled", "name", "match", "time", "numeric", "switch", "weather", "actions"}
+)
 WEATHER_FIELDS = frozenset({"api_key", "location", "host", "scan_interval"})
 
 
@@ -87,6 +90,13 @@ class SmartHomeSystem:
         self._device_factory = device_factory or ModbusDevice
         self._tasks: list[asyncio.Task[None]] = []
         self._shutdown_event: Optional[asyncio.Event] = None
+        self._rule_lock: Optional[asyncio.Lock] = None
+
+    @property
+    def rule_lock(self) -> asyncio.Lock:
+        if self._rule_lock is None:
+            self._rule_lock = asyncio.Lock()
+        return self._rule_lock
 
     @property
     def shutdown_event(self) -> asyncio.Event:
@@ -180,18 +190,59 @@ class SmartHomeSystem:
             for engine in self.rules.engines
         ]
 
+    def _save_rules(self, rules: list[RuleConfig]) -> None:
+        candidate = self.config.model_copy(update={"rules": rules})
+        # Validate references and unique IDs before writing or changing live rules.
+        AppConfig.model_validate(candidate.model_dump())
+        save_config(candidate)
+        self.config.rules = rules
+
+    async def create_rule(self, values: dict[str, Any]) -> dict[str, Any]:
+        async with self.rule_lock:
+            unknown = set(values) - (RULE_FIELDS | {"id"})
+            if unknown:
+                raise ValueError(f"unknown field(s): {', '.join(sorted(unknown))}")
+            rule = RuleConfig.model_validate(values)
+            self._save_rules([*self.config.rules, rule])
+            if self.rules is None:
+                self.rules = RuleScheduler([], self.store, execute_action=self._execute_action)
+                await self.rules.start()
+            await self.rules.set_rule(rule)
+            return next(entry for entry in self.list_rules() if entry["id"] == rule.id)
+
     async def update_rule(self, rule_id: str, updates: dict[str, Any]) -> dict[str, Any]:
-        """Update editable fields of a rule (currently ``enabled`` and ``name``)."""
-        if self.rules is None:
-            raise KeyError(rule_id)
-        engine = next(
-            (engine for engine in self.rules.engines if engine.config.id == rule_id), None
-        )
-        if engine is None:
-            raise KeyError(rule_id)
-        validated_update(engine.config, updates, allowed=RULE_FIELDS)
-        save_config(self.config)
-        return next(rule for rule in self.list_rules() if rule["id"] == rule_id)
+        """Persist edits and reload only the affected rule when its behavior changes."""
+        async with self.rule_lock:
+            existing = next((rule for rule in self.config.rules if rule.id == rule_id), None)
+            if existing is None or self.rules is None:
+                raise KeyError(rule_id)
+            rule = existing.model_copy(deep=True)
+            validated_update(rule, updates, allowed=RULE_FIELDS)
+            self._save_rules([
+                rule if entry.id == rule_id else entry for entry in self.config.rules
+            ])
+            changed = {
+                key for key in RULE_FIELDS if getattr(rule, key) != getattr(existing, key)
+            }
+            if changed - {"name"}:
+                await self.rules.set_rule(rule)
+            else:
+                engine = next(
+                    engine for engine in self.rules.engines if engine.config.id == rule_id
+                )
+                engine.config = rule
+            return next(entry for entry in self.list_rules() if entry["id"] == rule_id)
+
+    async def delete_rule(self, rule_id: str) -> None:
+        async with self.rule_lock:
+            remaining = [rule for rule in self.config.rules if rule.id != rule_id]
+            if len(remaining) == len(self.config.rules) or self.rules is None:
+                raise KeyError(rule_id)
+            self._save_rules(remaining)
+            await self.rules.remove_rule(rule_id)
+            if not remaining:
+                await self.rules.stop()
+                self.rules = None
 
     def evaluate_rule_playground(
         self,
@@ -227,7 +278,7 @@ class SmartHomeSystem:
             "match": engine.config.match,
             "enabled": engine.config.enabled,
             "holds": holds,
-            "would_fire": holds and not engine.state["fired"],
+            "would_fire": holds and engine.config.enabled and not engine.state["fired"],
             "now": simulated_now.isoformat() if simulated_now else None,
             "conditions": [result.to_dict() for result in results],
             "actions": [action.model_dump() for action in engine.config.actions],

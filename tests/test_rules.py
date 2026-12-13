@@ -194,6 +194,22 @@ def test_time_condition_every():
     assert _check_time_every(t, mid) is False
 
 
+def test_interval_timer_returns_seconds_until_next_boundary(monkeypatch):
+    from datetime import datetime, timezone
+
+    import app.rules as rules_mod
+
+    now = datetime(2026, 12, 14, 8, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr(rules_mod, "_utcnow", lambda: now)
+    rule = RuleConfig(
+        id="interval",
+        time=TimeCondition(every="1h"),
+        actions=[ActionConfig(entity="switch.a", state="on")],
+    )
+    engine = RuleEngine(rule, StateStore(), execute_action=lambda action: None)
+    assert engine._seconds_until_next_time() == 1800
+
+
 async def test_pure_interval_rule_fires_at_each_boundary(monkeypatch):
     from datetime import datetime, timezone
 

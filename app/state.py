@@ -126,7 +126,10 @@ class StateStore:
         self._subscribers.discard(queue)
 
     def _notify(self, entity: Entity) -> None:
-        payload = {"type": "state_changed", "entity": entity.to_dict()}
+        self.publish_event({"type": "state_changed", "entity": entity.to_dict()})
+
+    def publish_event(self, payload: dict[str, Any]) -> None:
+        """Broadcast an entity change or a completed device action."""
         for queue in list(self._subscribers):
             if queue.full():
                 try:

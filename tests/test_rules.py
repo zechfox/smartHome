@@ -87,7 +87,7 @@ async def test_fire_on_change_semantics():
     store.add(Entity(entity_id="switch.a", name="A", domain="switch", state="off"))
     actions = []
 
-    async def execute(action):
+    async def execute(action, rule, reason):
         actions.append(action.model_dump())
 
     rule = RuleConfig(
@@ -122,7 +122,7 @@ async def test_switch_condition():
     store.add(Entity(entity_id="switch.lock", name="Lock", domain="switch", state="off"))
     actions = []
 
-    async def execute(action):
+    async def execute(action, rule, reason):
         actions.append(action.entity)
 
     rule = RuleConfig(
@@ -152,7 +152,7 @@ async def test_weather_condition():
     )
     actions = []
 
-    async def execute(action):
+    async def execute(action, rule, reason):
         actions.append(action)
 
     rule = RuleConfig(
@@ -206,7 +206,7 @@ def test_interval_timer_returns_seconds_until_next_boundary(monkeypatch):
         time=TimeCondition(every="1h"),
         actions=[ActionConfig(entity="switch.a", state="on")],
     )
-    engine = RuleEngine(rule, StateStore(), execute_action=lambda action: None)
+    engine = RuleEngine(rule, StateStore(), execute_action=lambda action, rule, reason: None)
     assert engine._seconds_until_next_time() == 1800
 
 
@@ -219,7 +219,7 @@ async def test_pure_interval_rule_fires_at_each_boundary(monkeypatch):
     store.add(Entity(entity_id="switch.a", name="A", domain="switch", state="off"))
     fires = []
 
-    async def execute(action):
+    async def execute(action, rule, reason):
         fires.append(action)
 
     rule = RuleConfig(

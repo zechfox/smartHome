@@ -32,6 +32,8 @@ class ServerConfig(BaseModel):
     port: int = Field(default=8080, ge=1, le=65535)
     api_token: str = ""
     shutdown_timeout: int = Field(default=10, ge=0)
+    action_log_path: str = Field(default="data/actions.jsonl", min_length=1)
+    action_log_max_entries: int = Field(default=1000, ge=1, le=100000)
 
 
 class SwitchConfig(BaseModel):

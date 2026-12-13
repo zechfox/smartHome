@@ -294,6 +294,28 @@
   .pg-overrides .field span { font-size: 9px; }
   .pg-run { margin-top: 4px; }
   .pg-note { color: var(--muted); font-size: 11.5px; margin-top: 10px; line-height: 1.5; }
+  .history-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin: 18px 0; }
+  .history-filters .field { flex: 1 1 160px; }
+  .history-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+  .history-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+  .history-table th { padding: 13px 16px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .history-table td { padding: 14px 16px; border-top: 1px solid var(--border); vertical-align: top; }
+  .history-table tbody tr:hover { background: var(--surface); }
+  .history-table time { white-space: nowrap; }
+  .history-detail { display: block; color: var(--muted); font-size: 11px; margin-top: 5px; overflow-wrap: anywhere; }
+  .history-result { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+  .history-result.success { background: rgba(52, 199, 123, 0.15); color: var(--on); }
+  .history-result.error { background: rgba(239, 95, 95, 0.15); color: var(--danger); }
+  .history-result.cancelled { background: var(--surface-hover); color: var(--muted); }
+  #history-status { min-height: 18px; }
+  #history-more { margin-top: 14px; }
+  @media (max-width: 800px) {
+    header { flex-wrap: wrap; gap: 10px; padding: 14px; }
+    #dash-tabs { order: 1; width: 100%; }
+    #dash-tabs button { flex: 1; }
+    #view-toggle { order: 2; }
+    main { padding: 16px; }
+  }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .icon-btn {
     display: inline-flex;
@@ -479,6 +501,7 @@
     <button type="button" data-tab="devices" class="active">Devices</button>
     <button type="button" data-tab="automations">Automations</button>
     <button type="button" data-tab="playground">Playground</button>
+    <button type="button" data-tab="history">History</button>
   </div>
   <div class="spacer"></div>
   <div id="view-toggle" class="view-toggle" role="group" aria-label="View">
@@ -493,6 +516,30 @@
   <div id="weather-section" class="hidden"></div>
   <div id="automation-section" class="hidden"></div>
   <div id="playground-section" class="hidden"></div>
+  <section id="history-section" class="hidden">
+    <div class="editor-toolbar">
+      <h2>Action history</h2>
+      <button type="button" class="btn-ghost" id="history-refresh">Refresh</button>
+    </div>
+    <p class="pg-note">Device commands, their results, and what triggered them. Times are shown in your local timezone. Newest first.</p>
+    <form id="history-filters" class="history-filters">
+      <label class="field"><span>Device</span><select id="history-device"><option value="">All devices</option></select></label>
+      <label class="field"><span>Entity</span><select id="history-entity"><option value="">All switches</option></select></label>
+      <label class="field"><span>Trigger</span><select id="history-source"><option value="">All triggers</option></select></label>
+      <label class="field"><span>Result</span><select id="history-result">
+        <option value="">All results</option><option value="success">Success</option>
+        <option value="error">Failed</option><option value="cancelled">Cancelled</option>
+      </select></label>
+    </form>
+    <p id="history-status" class="pg-note" role="status" aria-live="polite"></p>
+    <div class="history-table-wrap">
+      <table class="history-table">
+        <thead><tr><th scope="col">When</th><th scope="col">Device</th><th scope="col">Action</th><th scope="col">Result</th><th scope="col">Trigger</th></tr></thead>
+        <tbody id="history-rows"></tbody>
+      </table>
+    </div>
+    <button type="button" class="btn-ghost hidden" id="history-more">Load older actions</button>
+  </section>
   <div id="groups"></div>
 </main>
 
@@ -636,6 +683,13 @@ let lastFocused = null;
 let editingEntityId = null;
 let editingDeviceName = null;
 let editingRuleId = null;
+const ACTION_PAGE_SIZE = 100;
+const ACTION_SOURCES = { __proto__: null, api: "Web API", webpage: "Webpage", automation: "Automation", auto_off: "Timed auto-off", shutdown: "Shutdown", system: "System" };
+let actions = [];
+let historyLoaded = false;
+let historyHasMore = false;
+let historyRequest = 0;
+let historyPending = null;
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -874,8 +928,119 @@ function renderAll() {
   $("#groups").classList.toggle("hidden", dashTab !== "devices");
   $("#automation-section").classList.toggle("hidden", dashTab !== "automations");
   $("#playground-section").classList.toggle("hidden", dashTab !== "playground");
+  $("#history-section").classList.toggle("hidden", dashTab !== "history");
+  $("#view-toggle").classList.toggle("hidden", dashTab !== "devices");
   if (dashTab === "automations") renderAutomations();
   if (dashTab === "playground") renderPlayground();
+  if (dashTab === "history") renderHistory();
+}
+
+function historyOptions(selector, choices, allLabel) {
+  const select = $(selector);
+  const value = select.value;
+  if (value && !choices.has(value)) choices.set(value, value);
+  const html = `<option value="">${allLabel}</option>` + [...choices.entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]))
+    .map(([key, label]) => `<option value="${escapeHtml(key)}">${escapeHtml(label)}</option>`).join("");
+  if (select.innerHTML !== html) {
+    select.innerHTML = html;
+    select.value = value;
+  }
+}
+
+function renderHistory() {
+  const deviceChoices = new Map();
+  const entityChoices = new Map();
+  const sourceChoices = new Map(Object.entries(ACTION_SOURCES));
+  for (const entity of entities.values()) {
+    if (entity.domain !== "switch") continue;
+    if (entity.attributes.device) deviceChoices.set(entity.attributes.device, entity.attributes.device);
+    entityChoices.set(entity.entity_id, `${entity.name} (${entity.entity_id})`);
+  }
+  for (const entry of actions) {
+    deviceChoices.set(entry.device, entry.device);
+    entityChoices.set(entry.entity_id, `${entry.name} (${entry.entity_id})`);
+    sourceChoices.set(entry.trigger.source, ACTION_SOURCES[entry.trigger.source] || entry.trigger.source);
+  }
+  historyOptions("#history-device", deviceChoices, "All devices");
+  historyOptions("#history-entity", entityChoices, "All switches");
+  historyOptions("#history-source", sourceChoices, "All triggers");
+  $("#history-rows").innerHTML = actions.map((entry) => {
+    const trigger = entry.trigger;
+    const source = ACTION_SOURCES[trigger.source] || trigger.source;
+    const resultLabel = { success: "Success", error: "Failed", cancelled: "Cancelled" }[entry.result];
+    const resultingState = entry.available ? `State: ${entry.state ?? "unknown"}` : "Device unavailable";
+    const rule = trigger.rule_id ? `<span class="history-detail">${escapeHtml(trigger.rule_name || trigger.rule_id)} (${escapeHtml(trigger.rule_id)})</span>` : "";
+    const reason = trigger.reason ? `<span class="history-detail">${escapeHtml(trigger.reason)}</span>` : "";
+    const parent = trigger.parent_id ? `<span class="history-detail">From #${trigger.parent_id} · ${escapeHtml(ACTION_SOURCES[trigger.origin] || trigger.origin || "")}</span>` : "";
+    const duration = entry.duration ? `<span class="history-detail">Auto-off after ${escapeHtml(entry.duration)}s</span>` : "";
+    const verification = entry.result === "success" ? `<span class="history-detail">${entry.verified ? "State verified" : "Command sent"}</span>` : "";
+    const error = entry.error ? `<span class="history-detail">${escapeHtml(entry.error)}</span>` : "";
+    return `<tr>
+      <td><time datetime="${escapeHtml(entry.timestamp)}" title="Completed ${escapeHtml(new Date(entry.completed_at).toLocaleString())}">${escapeHtml(new Date(entry.timestamp).toLocaleString())}</time><span class="history-detail">#${entry.id} · ${escapeHtml(entry.elapsed_ms)} ms</span></td>
+      <td>${escapeHtml(entry.name)}<span class="history-detail">${escapeHtml(entry.device)}</span><span class="history-detail">${escapeHtml(entry.entity_id)}</span></td>
+      <td>Turn ${escapeHtml(entry.requested_state)}${duration}</td>
+      <td><span class="history-result ${entry.result}">${resultLabel}</span><span class="history-detail">${escapeHtml(resultingState)}</span>${verification}${error}</td>
+      <td>${escapeHtml(source)}${rule}${reason}${parent}</td>
+    </tr>`;
+  }).join("");
+  $("#history-more").classList.toggle("hidden", !historyHasMore);
+}
+
+async function loadActions(older = false) {
+  const request = ++historyRequest;
+  const pending = [];
+  historyPending = pending;
+  const params = new URLSearchParams({ limit: String(ACTION_PAGE_SIZE) });
+  for (const [key, selector] of [["device", "#history-device"], ["entity_id", "#history-entity"], ["source", "#history-source"], ["result", "#history-result"]]) {
+    if ($(selector).value) params.set(key, $(selector).value);
+  }
+  if (older && actions.length) params.set("before", String(actions[actions.length - 1].id));
+  $("#history-status").textContent = "Loading actions…";
+  $("#history-more").disabled = true;
+  try {
+    const entries = await api(`/api/actions?${params}`);
+    if (request !== historyRequest || !token) return;
+    if (older) {
+      const known = new Set(actions.map((entry) => entry.id));
+      actions.push(...entries.filter((entry) => !known.has(entry.id)));
+    } else {
+      actions = entries;
+    }
+    historyHasMore = entries.length === ACTION_PAGE_SIZE;
+    historyLoaded = true;
+    historyPending = null;
+    pending.forEach(receiveAction);
+    renderHistory();
+    $("#history-status").textContent = actions.length ? `${actions.length} actions shown` : "No actions match these filters yet.";
+  } catch (error) {
+    if (request === historyRequest && error.message !== "unauthorized") {
+      $("#history-status").textContent = `Could not load history: ${error.message}`;
+    }
+  } finally {
+    if (request === historyRequest) {
+      historyPending = null;
+      $("#history-more").disabled = false;
+    }
+  }
+}
+
+function receiveAction(entry) {
+  if (historyPending) historyPending.push(entry);
+  if (!historyLoaded) return;
+  const matches = [["#history-device", entry.device], ["#history-entity", entry.entity_id], ["#history-source", entry.trigger.source], ["#history-result", entry.result]]
+    .every(([selector, value]) => !$(selector).value || $(selector).value === value);
+  if (matches && !actions.some((action) => action.id === entry.id)) {
+    actions.unshift(entry);
+    if (actions.length > 1000) {
+      actions.pop();
+      historyHasMore = true;
+    }
+    if (dashTab === "history") {
+      renderHistory();
+      $("#history-status").textContent = `${actions.length} actions shown`;
+    }
+  }
 }
 
 let playgroundRuleId = null;
@@ -1142,6 +1307,7 @@ async function refresh() {
     const list = await api("/api/entities");
     entities = new Map(list.map((entity) => [entity.entity_id, entity]));
     loadRules().catch(() => {});
+    if (dashTab === "history") loadActions();
     renderAll();
     setConnection(true, "polling");
   } catch (error) {
@@ -1191,8 +1357,11 @@ function connectSocket() {
     if (message.type === "snapshot") {
       entities = new Map(message.entities.map((entity) => [entity.entity_id, entity]));
       renderAll();
+      if (dashTab === "history") loadActions();
     } else if (message.type === "state_changed") {
       updateEntity(message.entity);
+    } else if (message.type === "action_logged") {
+      receiveAction(message.action);
     }
   };
   socket.onclose = () => {
@@ -1207,6 +1376,13 @@ function connectSocket() {
 function lock(message) {
   localStorage.removeItem(TOKEN_KEY);
   token = "";
+  historyRequest++;
+  historyPending = null;
+  actions = [];
+  historyLoaded = false;
+  historyHasMore = false;
+  $("#history-rows").innerHTML = "";
+  $("#history-status").textContent = "";
   if (socket) {
     socket.onclose = null;
     socket.close();
@@ -1249,7 +1425,7 @@ document.addEventListener("click", async (event) => {
     const updated = await api(`/api/entities/${encodeURIComponent(entity.entity_id)}/set`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ state: target }),
+      body: JSON.stringify({ state: target, source: "webpage" }),
     });
     updateEntity(updated);
   } catch (error) {
@@ -1326,7 +1502,7 @@ document.addEventListener("click", async (event) => {
     const updated = await api(`/api/entities/${encodeURIComponent(entity.entity_id)}/set`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ state: "on", duration }),
+      body: JSON.stringify({ state: "on", duration, source: "webpage" }),
     });
     updateEntity(updated);
   } catch (error) {
@@ -2003,6 +2179,11 @@ $("#login-form").addEventListener("submit", (event) => {
 
 $("#logout").addEventListener("click", () => lock(""));
 
+$("#history-filters").addEventListener("submit", (event) => event.preventDefault());
+$("#history-filters").addEventListener("change", () => loadActions());
+$("#history-refresh").addEventListener("click", () => loadActions());
+$("#history-more").addEventListener("click", () => loadActions(true));
+
 $("#view-toggle").addEventListener("click", (event) => {
   const button = event.target.closest("[data-view]");
   if (!button) return;
@@ -2023,6 +2204,7 @@ $("#dash-tabs").addEventListener("click", (event) => {
     btn.classList.toggle("active", btn.dataset.tab === dashTab);
   });
   renderAll();
+  if (dashTab === "history") loadActions();
 });
 
 document.querySelectorAll("#dash-tabs button").forEach((btn) => {

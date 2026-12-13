@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.auth import make_token_dependency
+from app.history import ActionTrigger
 from app.modbus.client import ModbusError
 from app.system import SmartHomeSystem
 
@@ -15,6 +16,7 @@ from app.system import SmartHomeSystem
 class SetStateRequest(BaseModel):
     state: Literal["on", "off"]
     duration: Optional[float] = Field(default=None, gt=0)
+    source: str = Field(default="api", min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_.-]*$")
 
     @model_validator(mode="after")
     def _duration_requires_on(self) -> SetStateRequest:
@@ -61,6 +63,20 @@ def create_api_router(system: SmartHomeSystem, token: str) -> APIRouter:
     @router.get("/devices", dependencies=[Depends(require_token)])
     async def list_devices() -> list[dict[str, Any]]:
         return system.list_devices()
+
+    @router.get("/actions", dependencies=[Depends(require_token)])
+    async def list_actions(
+        limit: int = Query(default=100, ge=1, le=500),
+        before: Optional[int] = Query(default=None, ge=1),
+        entity_id: Optional[str] = None,
+        device: Optional[str] = None,
+        source: Optional[str] = None,
+        result: Optional[Literal["success", "error", "cancelled"]] = None,
+    ) -> list[dict[str, Any]]:
+        return system.history.list(
+            limit=limit, before=before, entity_id=entity_id,
+            device=device, source=source, result=result,
+        )
 
     @router.patch("/devices/{device_name}", dependencies=[Depends(require_token)])
     async def patch_device(device_name: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -112,7 +128,8 @@ def create_api_router(system: SmartHomeSystem, token: str) -> APIRouter:
             )
         try:
             updated = await system.set_switch(
-                entity_id, body.state == "on", body.duration
+                entity_id, body.state == "on", body.duration,
+                trigger=ActionTrigger(source=body.source),
             )
         except ModbusError as exc:
             raise HTTPException(

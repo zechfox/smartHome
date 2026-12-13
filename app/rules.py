@@ -325,7 +325,7 @@ class RuleEngine:
         config: RuleConfig,
         store: StateStore,
         *,
-        execute_action: Callable[[ActionConfig], Any],
+        execute_action: Callable[[ActionConfig, RuleConfig, str], Any],
     ) -> None:
         self.config = config
         self.store = store
@@ -430,7 +430,7 @@ class RuleEngine:
     async def _run_actions(self) -> None:
         for action in self.config.actions:
             try:
-                await self._execute_action(action)
+                await self._execute_action(action, self.config, self._last_eval_reason)
             except Exception:  # noqa: BLE001 - a failing action must not kill the rule loop
                 logger.exception("rule '%s' action %s failed", self.config.id, action.entity)
 
@@ -443,7 +443,7 @@ class RuleScheduler:
         rules: list[RuleConfig],
         store: StateStore,
         *,
-        execute_action: Callable[[ActionConfig], Any],
+        execute_action: Callable[[ActionConfig, RuleConfig, str], Any],
     ) -> None:
         self.store = store
         self._execute_action = execute_action

@@ -9,6 +9,7 @@ from app.config import (
     ConfigError,
     ModbusDeviceConfig,
     SensorConfig,
+    ServerConfig,
     SwitchConfig,
     load_config,
     save_config,
@@ -116,6 +117,14 @@ def test_switch_pulse_duration_is_optional_and_positive():
     assert SwitchConfig(id="x", address=1, pulse_duration=10).pulse_duration == 10
     with pytest.raises(ValueError):
         SwitchConfig(id="x", address=1, pulse_duration=0)
+
+
+@pytest.mark.parametrize("values", [
+    {"action_log_path": ""}, {"action_log_max_entries": 0}, {"action_log_max_entries": 100001},
+])
+def test_action_log_settings_reject_invalid_values(values):
+    with pytest.raises(ValueError):
+        ServerConfig(**values)
 
 
 def test_validated_update_rejects_unknown_keys():

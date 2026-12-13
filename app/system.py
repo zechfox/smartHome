@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Optional
 
 from app.config import (
@@ -17,6 +18,7 @@ from app.config import (
     save_config,
     validated_update,
 )
+from app.history import ActionHistory, ActionTrigger
 from app.modbus.client import ModbusDevice
 from app.modbus.sensor import SensorPoller
 from app.modbus.switch import ModbusSwitch
@@ -82,6 +84,12 @@ class SmartHomeSystem:
     ) -> None:
         self.config = config
         self.store = StateStore()
+        config_directory = config._source_path.parent if config._source_path else Path.cwd()
+        self.history = ActionHistory(
+            config_directory / config.server.action_log_path,
+            max_entries=config.server.action_log_max_entries,
+            on_record=self.store.publish_event,
+        )
         self.devices: dict[str, ModbusDevice] = {}
         self.switches: dict[str, ModbusSwitch] = {}
         self.sensors: dict[str, SensorPoller] = {}
@@ -106,6 +114,7 @@ class SmartHomeSystem:
         return self._shutdown_event
 
     async def start(self) -> None:
+        self.history.load()
         self._build_entities()
         await self.refresh_switches()
         await self.poll_all_once()
@@ -151,24 +160,26 @@ class SmartHomeSystem:
         await asyncio.gather(*(switch.refresh() for switch in self.switches.values()))
 
     async def set_switch(
-        self, entity_id: str, on: bool, duration: Optional[float] = None
+        self, entity_id: str, on: bool, duration: Optional[float] = None,
+        *, trigger: Optional[ActionTrigger] = None,
     ) -> Entity:
         switch = self.switches[entity_id]
         if on:
-            await switch.turn_on(duration)
+            await switch.turn_on(duration, trigger=trigger)
         else:
-            await switch.turn_off()
+            await switch.turn_off(trigger=trigger)
         entity = self.store.get(entity_id)
         assert entity is not None
         return entity
 
-    async def _execute_action(self, action: ActionConfig) -> None:
+    async def _execute_action(self, action: ActionConfig, rule: RuleConfig, reason: str) -> None:
         """Run one rule action: set a switch (optionally with a pulse duration)."""
-        switch = self.switches[action.entity]
-        if action.state == "on":
-            await switch.turn_on(action.duration)
-        else:
-            await switch.turn_off()
+        await self.set_switch(
+            action.entity, action.state == "on", action.duration,
+            trigger=ActionTrigger(
+                source="automation", rule_id=rule.id, rule_name=rule.display_name, reason=reason
+            ),
+        )
 
     def list_rules(self) -> list[dict[str, Any]]:
         """Return the configured rules with their runtime state."""
@@ -383,7 +394,9 @@ class SmartHomeSystem:
                         attributes=_switch_attributes(device_config.name, switch_config),
                     )
                 )
-                self.switches[entity_id] = ModbusSwitch(device, switch_config, self.store)
+                self.switches[entity_id] = ModbusSwitch(
+                    device, switch_config, self.store, self.history
+                )
 
             for sensor_config in device_config.sensors:
                 entity_id = f"sensor.{sensor_config.id}"

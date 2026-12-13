@@ -12,6 +12,7 @@ handful of devices (door lockers + a Panasonic heat exchanger).
 - Weather integration (QWeather, China-friendly) exposed as live sensor entities
 - REST API protected by a bearer token
 - Web dashboard with live WebSocket updates and polling fallback
+- Persistent device action history with results and trigger sources, browsable from the dashboard
 - Create, edit and delete automations and their condition triggers from the dashboard
 - Runtime editing of device/entity settings and automations, persisted back to `config.yaml`
 - Runs in a single process; no database, no add-ons
@@ -40,6 +41,8 @@ server:
   port: 8080
   api_token: "a-long-random-string"
   shutdown_timeout: 10   # seconds to wait for open connections on shutdown
+  action_log_path: data/actions.jsonl # optional; relative to the config file's directory
+  action_log_max_entries: 1000       # optional; number of recent actions to retain
 
 modbus:
   - name: unit_door_locker
@@ -79,6 +82,53 @@ Entity IDs are exposed as `switch.<id>` and `sensor.<id>`.
 A switch with `pulse_duration` set switches off automatically that many seconds
 after it is turned on (from the dashboard or the API). The `duration` field in a
 `set` request overrides the configured value for that call.
+
+## Device action history
+
+Open the dashboard's **History** tab to see when a switch command ran, what it
+requested, the resulting state, and whether it succeeded, failed or was cancelled.
+Filter by device, entity, trigger or result; use **Load older actions** for more
+entries. New actions appear live, and timestamps use your browser's local timezone.
+
+Each entry includes UTC start/completion timestamps, elapsed milliseconds, the
+device and entity, requested state and pulse duration, previous/resulting state,
+availability, verification status, and any error. A successful command without
+verify-read means the device accepted the write; **State verified** means its
+state was read back. A read-back mismatch is recorded as a failure.
+
+Trigger sources distinguish **Web API** (`api`, the default), **Webpage**
+(`webpage`), **Automation** (`automation`), **Timed auto-off** (`auto_off`),
+**Shutdown** (`shutdown`, when a pending pulse is switched off on exit), and
+internal commands (`system`). Automation entries include the rule ID/name and
+evaluation reason, such as `time`, `startup` or `change:sensor.temperature`.
+Auto-off and shutdown entries link to the original on command through
+`trigger.parent_id`, preserving its source in `trigger.origin`.
+
+API clients can label their commands with an optional `source` field, for example
+`{"state":"on","source":"ios_shortcut"}`. Labels must start with a lowercase
+letter and contain only lowercase letters, digits, `_`, `.` or `-` (up to 64
+characters). These are caller-provided labels, not authenticated user identities.
+Polling, rejected requests, and Playground dry-runs do not create action entries;
+repeated commands are logged even when the state does not change.
+
+History survives restarts in `data/actions.jsonl`, relative to the configuration
+file's directory. Set `server.action_log_path` and
+`server.action_log_max_entries` to change the location or retention (default:
+1,000 entries). The file is periodically compacted and can temporarily contain up
+to twice the retention count; the API exposes only the retained entries. If disk
+writes fail, actions remain available in memory and the service logs the storage
+error.
+
+Fetch history using the same bearer token as the rest of the API:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+     'http://localhost:8080/api/actions?entity_id=switch.unit_door_locker1&limit=50'
+```
+
+Results are returned newest first. Optional filters are `device`, `entity_id`,
+`source` and `result` (`success`, `error`, `cancelled`). `limit` defaults to 100
+(maximum 500); pass `before=<oldest returned id>` to retrieve the next page.
 
 ## Automation rules
 
@@ -202,6 +252,7 @@ All endpoints except `/api/health` require `Authorization: Bearer <api_token>`.
 | GET | `/api/entities?domain=switch` | List entities (optional domain filter) |
 | GET | `/api/entities/{entity_id}` | Get one entity |
 | POST | `/api/entities/{entity_id}/set` | Switch: `{"state": "on"}` or `{"state": "off"}`; `{"state": "on", "duration": 5}` auto-off after 5s |
+| GET | `/api/actions` | Recent device commands, results and triggers; filter by device/entity_id/source/result, paginate with limit/before |
 | GET | `/api/devices` | List devices with editable connection settings |
 | PATCH | `/api/devices/{device_name}` | Update device settings (host/port/slave/timeout/reconnect_interval) |
 | PATCH | `/api/entities/{entity_id}` | Update entity settings (address/scan_interval/scale/name/...) |
@@ -212,7 +263,7 @@ All endpoints except `/api/health` require `Authorization: Bearer <api_token>`.
 | POST | `/api/playground/rules/{rule_id}` | Dry-run a rule's conditions (no actions executed); `{"overrides": {...}, "now": "22:00"}` for what-if values and a simulated clock |
 | GET | `/api/weather` | Weather provider settings |
 | PATCH | `/api/weather` | Update weather settings (api_key/location/scan_interval) |
-| WS | `/ws?token=<api_token>` | Live state stream (snapshot + `state_changed` events) |
+| WS | `/ws?token=<api_token>` | Live state and action stream (snapshot, `state_changed` and `action_logged` events) |
 
 Example:
 
@@ -254,6 +305,7 @@ Create one shortcut per action:
    - **Headers**: `Authorization` = `Bearer <api_token>` and
      `Content-Type` = `application/json`
    - **Request Body**: `JSON` with a `state` field set to `on` (or `off`)
+     and optionally `source` set to `ios_shortcut` to label its history entries
 4. Name the shortcut (e.g. "Unlock Unit Door 2") and tap **Done**.
 5. Optional: add a **Show Notification** action using the request result.
 6. Add it to the Home Screen from the share sheet, or run it via Siri by

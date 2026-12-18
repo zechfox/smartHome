@@ -9,7 +9,7 @@ handful of devices (door lockers + a Panasonic heat exchanger).
 - Modbus TCP switches (coils or holding registers) with optional verify-read
 - Modbus sensors polled on per-sensor intervals (int16/uint16/int32/uint32/float32/custom struct)
 - Automation rules: trigger actions on time, sensor thresholds, switch states and weather
-- Weather integration (QWeather, China-friendly) exposed as live sensor entities
+- Weather integration (qc-meteo / 晴川观象, China-friendly) exposed as live sensor entities
 - REST API protected by a bearer token
 - Web dashboard with live WebSocket updates and polling fallback
 - Persistent device action history with results and trigger sources, browsable from the dashboard
@@ -219,19 +219,24 @@ Response: per-condition `passed`/`operator`/`used`/`current`/`overridden`, the
 overall `holds`, and `would_fire` (holds, the rule is enabled, and it has not
 already fired). Disabled rules can still be evaluated to test their conditions.
 
-### Weather (QWeather)
+### Weather (qc-meteo / 晴川观象)
 
-Readings can be pulled from [QWeather](https://dev.qweather.com) — a China-based
-provider with a free tier — and exposed as live sensor entities:
+Readings can be pulled from [qc-meteo](https://meteo.weishenai.cn/#api-docs) — a
+China-based weather API with a free personal token — and exposed as live sensor
+entities:
 
 ```yaml
 weather:
-  api_key: "your-qweather-api-key"
-  location: "101010100"   # QWeather LocationID (ADCode for China cities)
-  scan_interval: 900      # seconds between fetches, default 900
+  api_key: "qc_live_your-token"     # personal token from https://meteo.weishenai.cn
+  location: "101190101"             # city name, adcode/location id, or "lat,lon"
+  host: "https://meteo.weishenai.cn"  # optional API host
+  scan_interval: 900                # seconds between fetches, default 900
 ```
 
-The fetcher publishes these entities (available when weather is configured):
+The fetcher calls `GET /api/v1/meteo/weather` with
+`Authorization: Bearer <api_key>`, falling back to
+`GET /api/v1/meteo/forecast` if the city-weather endpoint is unavailable. It
+publishes these entities (available when weather is configured):
 
 `sensor.weather_temperature`, `sensor.weather_feels_like`,
 `sensor.weather_humidity`, `sensor.weather_wind_speed`,
@@ -262,7 +267,7 @@ All endpoints except `/api/health` require `Authorization: Bearer <api_token>`.
 | DELETE | `/api/rules/{rule_id}` | Delete an automation and stop its rule engine |
 | POST | `/api/playground/rules/{rule_id}` | Dry-run a rule's conditions (no actions executed); `{"overrides": {...}, "now": "22:00"}` for what-if values and a simulated clock |
 | GET | `/api/weather` | Weather provider settings |
-| PATCH | `/api/weather` | Update weather settings (api_key/location/scan_interval) |
+| PATCH | `/api/weather` | Update weather settings (api_key/location/host/scan_interval) |
 | WS | `/ws?token=<api_token>` | Live state and action stream (snapshot, `state_changed` and `action_logged` events) |
 
 Example:

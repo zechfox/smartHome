@@ -225,11 +225,12 @@ class RuleConfig(BaseModel):
 
 
 class WeatherConfig(BaseModel):
-    """QWeather provider settings (https://dev.qweather.com)."""
+    """qc-meteo (晴川观象) provider settings (https://meteo.weishenai.cn)."""
 
-    api_key: str
-    location: str  # QWeather LocationID (China: use the ADCode or geo lookup)
-    host: str = "https://devapi.qweather.com"  # QWeather API host (custom hosts allowed)
+    api_key: str  # qc-meteo personal token (qc_live_...)
+    #: City name, adcode/location id, or "latitude,longitude" coordinates.
+    location: str
+    host: str = "https://meteo.weishenai.cn"  # qc-meteo API host
     scan_interval: float = Field(default=900.0, gt=0)
 
 

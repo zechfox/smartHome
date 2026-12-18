@@ -126,7 +126,7 @@ rules:
     - entity: switch.exchanger_state
       state: 'off'
 weather:
-  api_key: your-qweather-api-key
+  api_key: REDACTED
   location: '101190101'
-  host: https://p22tut8q6v.re.qweatherapi.com
+  host: https://meteo.weishenai.cn
   scan_interval: 900.0

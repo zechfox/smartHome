@@ -602,7 +602,7 @@
     <div class="modal-head">
       <div>
         <h2 id="weather-dialog-title">Weather settings</h2>
-        <p class="entity-id">QWeather provider</p>
+        <p class="entity-id">qc-meteo provider</p>
       </div>
       <button class="icon-btn" type="button" data-action="close-weather" aria-label="Close dialog">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
@@ -1842,9 +1842,9 @@ async function loadWeatherConfig() {
 }
 
 const WEATHER_FIELDS = [
-  { key: "location", label: "City / Location ID", type: "text" },
+  { key: "location", label: "City / adcode / lat,lon", type: "text" },
   { key: "host", label: "API Host", type: "text", wide: true },
-  { key: "api_key", label: "API Key", type: "text", wide: true },
+  { key: "api_key", label: "API Token", type: "text", wide: true },
   { key: "scan_interval", label: "Refresh (s)", type: "number" },
 ];
 

@@ -1,18 +1,16 @@
-"""QWeather client: fetch current conditions and today's daily forecast.
+"""qc-meteo (晴川观象) client: fetch current conditions and today's forecast.
 
-API docs: https://dev.qweather.com/en/docs/api/weather/weather-now and
-https://dev.qweather.com/en/docs/api/weather/weather-daily-forecast
+API docs: https://meteo.weishenai.cn/#api-docs
 
-The provider is chosen for good coverage in China. Readings are published as
-``sensor.weather_*`` entities so they appear in the dashboard and can be used in
-automation conditions.
+Readings are published as ``sensor.weather_*`` entities so they appear in the
+dashboard and can be used in automation conditions.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
@@ -22,11 +20,12 @@ from app.state import StateStore
 
 logger = logging.getLogger(__name__)
 
-QW_WEATHER_NOW = "/v7/weather/now"
-QW_DAILY = "/v7/weather/3d"
-DEFAULT_TIMEOUT = 10.0
+METEO_WEATHER_PATH = "/api/v1/meteo/weather"
+METEO_FORECAST_PATH = "/api/v1/meteo/forecast"
+METEO_DEFAULT_HOST = "https://meteo.weishenai.cn"
+DEFAULT_TIMEOUT = 15.0
 
-#: QWeather entity IDs published into the state store. Each is one reading.
+#: qc-meteo entity IDs published into the state store. Each is one reading.
 WEATHER_ENTITY_IDS = (
     "sensor.weather_temperature",
     "sensor.weather_feels_like",
@@ -48,58 +47,37 @@ WEATHER_UNITS = {
     "sensor.weather_today_low": "°C",
 }
 
-#: Map of QWeather condition codes to a short english label (subset of the full
-#: list at https://dev.qweather.com/en/docs/resource/icons).
-_CONDITION_LABELS = {
-    "100": "sunny",
-    "101": "cloudy",
-    "102": "partly-cloudy",
-    "103": "mostly-cloudy",
-    "104": "overcast",
-    "150": "clear-night",
-    "151": "cloudy-night",
-    "152": "partly-cloudy-night",
-    "153": "mostly-cloudy-night",
-    "300": "shower-rain",
-    "301": "heavy-shower-rain",
-    "302": "thunderstorm-shower",
-    "303": "heavy-thunderstorm",
-    "304": "thunderstorm",
-    "305": "light-rain",
-    "306": "moderate-rain",
-    "307": "heavy-rain",
-    "308": "extreme-rain",
-    "309": "drizzle",
-    "313": "freezing-rain",
-    "314": "light-to-moderate-rain",
-    "315": "moderate-to-heavy-rain",
-    "316": "heavy-to-extreme-rain",
-    "317": "light-snow",
-    "318": "moderate-snow",
-    "319": "heavy-snow",
-    "320": "snowstorm",
-    "321": "sleet",
-    "399": "rain",
-    "400": "snow",
-    "401": "ice",
-    "402": "frost",
-    "403": "wind",
-    "404": "wind",
-    "405": "storm",
-    "406": "storm",
-    "407": "tornado",
-    "507": "sandstorm",
-    "508": "sandstorm",
-    "509": "haze",
-    "510": "haze",
-    "511": "heavy-haze",
-    "512": "heavy-haze",
-    "513": "dense-fog",
-    "514": "dense-fog",
-    "515": "snow",
-    "900": "hot",
-    "901": "cold",
-    "999": "unknown",
+#: WMO weather codes returned by the forecast endpoint, mapped to the short
+#: english labels used by weather rule conditions.
+_WMO_CONDITION_LABELS = {
+    0: "sunny",
+    1: "partly-cloudy",
+    2: "cloudy",
+    3: "overcast",
+    45: "fog",
+    48: "fog",
+    51: "drizzle",
+    53: "drizzle",
+    55: "drizzle",
+    56: "freezing-drizzle",
+    57: "freezing-drizzle",
+    61: "light-rain",
+    63: "moderate-rain",
+    65: "heavy-rain",
+    66: "freezing-rain",
+    67: "freezing-rain",
+    71: "light-snow",
+    73: "moderate-snow",
+    75: "heavy-snow",
+    77: "snow",
+    80: "light-shower-rain",
+    81: "moderate-shower-rain",
+    82: "heavy-shower-rain",
+    85: "light-snow",
+    86: "heavy-snow",
+    95: "thunderstorm",
+    96: "heavy-thunderstorm",
+    99: "heavy-thunderstorm",
 }
 
 
@@ -107,10 +85,23 @@ class WeatherError(Exception):
     """Raised when a weather fetch fails."""
 
 
-def condition_label(code: Optional[str]) -> str:
-    if code is None:
+def condition_label(value: object) -> str:
+    """Normalize a qc-meteo icon name or WMO code to a condition label."""
+    if value is None or value == "":
         return "unknown"
-    return _CONDITION_LABELS.get(code, "unknown")
+    if isinstance(value, bool):
+        return "unknown"
+    if isinstance(value, (int, float)):
+        number = float(value)
+        if not number.is_integer():
+            return "unknown"
+        return _WMO_CONDITION_LABELS.get(int(number), "unknown")
+    text = str(value).strip().lower()
+    if not text:
+        return "unknown"
+    if text.isdigit():
+        return _WMO_CONDITION_LABELS.get(int(text), "unknown")
+    return text.replace("_", "-").replace(" ", "-")
 
 
 def _parse_number(value) -> Optional[float]:
@@ -120,14 +111,39 @@ def _parse_number(value) -> Optional[float]:
         return None
 
 
+def _ms_to_kmh(value: Optional[float]) -> Optional[float]:
+    if value is None:
+        return None
+    return round(value * 3.6, 1)
+
+
+def _location_params(location: str) -> dict[str, str]:
+    """Build qc-meteo location query params.
+
+    ``location`` may be a city name, a 6/9-digit location code, or a
+    ``"latitude,longitude"`` pair.
+    """
+    text = location.strip()
+    parts = [part.strip() for part in text.split(",")]
+    if len(parts) == 2:
+        try:
+            latitude, longitude = float(parts[0]), float(parts[1])
+        except ValueError:
+            pass
+        else:
+            if -90 <= latitude <= 90 and -180 <= longitude <= 180:
+                return {"latitude": parts[0], "longitude": parts[1]}
+    return {"city": text}
+
+
 class WeatherPoller:
-    """Periodically fetches QWeather and publishes readings as sensor entities."""
+    """Periodically fetches qc-meteo and publishes readings as sensor entities."""
 
     def __init__(self, config: WeatherConfig, store: StateStore) -> None:
         self.config = config
         self.store = store
         self._wake = asyncio.Event()
-        self._headers = {"X-QW-Api-Key": config.api_key}
+        self._headers = {"Authorization": f"Bearer {config.api_key}"}
         self._transport: Optional[httpx.AsyncBaseTransport] = None
         self._last_snapshot: dict[str, object] = {}
 
@@ -155,22 +171,60 @@ class WeatherPoller:
         await self._publish_snapshot()
 
     async def _fetch(self) -> dict[str, object]:
-        host = self.config.host.rstrip("/")
+        host = (self.config.host or METEO_DEFAULT_HOST).rstrip("/")
+        location = _location_params(self.config.location)
         async with httpx.AsyncClient(
             timeout=DEFAULT_TIMEOUT, transport=self._transport
         ) as client:
-            now = await self._get(client, host + QW_WEATHER_NOW)
-            daily = await self._get(client, host + QW_DAILY)
-        return _parse(now, daily)
+            try:
+                weather = await self._get(
+                    client,
+                    host + METEO_WEATHER_PATH,
+                    {**location, "days": "3", "hours": "1"},
+                )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code < 500:
+                    raise
+                logger.warning(
+                    "qc-meteo weather endpoint returned %s; falling back to forecast",
+                    exc.response.status_code,
+                )
+                weather = None
+            except WeatherError as exc:
+                logger.warning(
+                    "qc-meteo weather endpoint failed (%s); falling back to forecast", exc
+                )
+                weather = None
+            if weather is not None:
+                return _parse_weather(weather)
+            forecast = await self._get(
+                client,
+                host + METEO_FORECAST_PATH,
+                {
+                    **location,
+                    "models": "ecmwf_ifs025",
+                    "hourly": (
+                        "temperature_2m,apparent_temperature,relative_humidity_2m,"
+                        "wind_speed_10m,weather_code"
+                    ),
+                    "daily": "temperature_2m_max,temperature_2m_min,weather_code",
+                    "forecast_days": "2",
+                    "timezone": "Asia/Shanghai",
+                },
+            )
+        return _parse_forecast(forecast)
 
-    async def _get(self, client: httpx.AsyncClient, url: str) -> dict:
-        response = await client.get(
-            url, params={"location": self.config.location}, headers=self._headers
-        )
+    async def _get(
+        self, client: httpx.AsyncClient, url: str, params: dict[str, str]
+    ) -> dict:
+        response = await client.get(url, params=params, headers=self._headers)
         response.raise_for_status()
         data = response.json()
-        if data.get("code") != "200":
-            raise WeatherError(f"QWeather error code {data.get('code')}: {data.get('message')}")
+        if not isinstance(data, dict):
+            raise WeatherError("qc-meteo returned a non-object response")
+        if data.get("error") is True:
+            reason = data.get("reason") or data.get("detail") or data.get("message")
+            raise WeatherError(f"qc-meteo error: {reason}")
         return data
 
     async def _publish_snapshot(self) -> None:
@@ -215,23 +269,98 @@ class WeatherPoller:
                 await self.store.set_availability(entity_id, False)
 
 
-def _parse(now: dict, daily: dict) -> dict[str, object]:
-    now_data = now.get("now", {})
-    daily_data = daily.get("daily", [{}])
-    today = daily_data[0] if daily_data else {}
+def _condition_from(data: dict) -> str:
+    icon = data.get("icon")
+    if icon:
+        return condition_label(icon)
+    return condition_label(data.get("weather_code"))
+
+
+def _parse_weather(data: dict) -> dict[str, object]:
+    now = data.get("now") or {}
+    daily = data.get("daily") or []
+    today = daily[0] if daily and isinstance(daily[0], dict) else {}
+    if not now and not today:
+        raise WeatherError("qc-meteo weather response is missing now/daily data")
 
     return {
-        "temperature": _parse_number(now_data.get("temp")),
-        "feels_like": _parse_number(now_data.get("feelsLike")),
-        "humidity": _parse_number(now_data.get("humidity")),
-        "wind_speed": _parse_number(now_data.get("windSpeed")),
-        "wind_dir": now_data.get("windDir"),
-        "condition": condition_label(now_data.get("icon")),
-        "condition_code": now_data.get("icon"),
-        "today_high": _parse_number(today.get("tempMax")),
-        "today_low": _parse_number(today.get("tempMin")),
-        "today_condition": condition_label(today.get("iconDay")),
-        "today_condition_code": today.get("iconDay"),
+        "temperature": _parse_number(now.get("temp")),
+        "feels_like": _parse_number(now.get("feels_like")),
+        "humidity": _parse_number(now.get("humidity")),
+        "wind_speed": _ms_to_kmh(_parse_number(now.get("wind_speed"))),
+        "wind_dir": now.get("wind_dir"),
+        "condition": _condition_from(now),
+        "condition_code": now.get("weather_code", now.get("icon")),
+        "today_high": _parse_number(today.get("temp_max")),
+        "today_low": _parse_number(today.get("temp_min")),
+        "today_condition": _condition_from(today),
+        "today_condition_code": today.get("weather_code", today.get("icon")),
+    }
+
+
+def _current_hour_index(data: dict) -> int:
+    hourly = data.get("hourly") or {}
+    times = hourly.get("time") or []
+    if not times:
+        return 0
+    offset = data.get("utc_offset_seconds") or 0
+    try:
+        offset_seconds = int(offset)
+    except (TypeError, ValueError):
+        offset_seconds = 0
+    now_local = (
+        datetime.now(timezone.utc) + timedelta(seconds=offset_seconds)
+    ).replace(tzinfo=None)
+    index = 0
+    for position, value in enumerate(times):
+        try:
+            timestamp = datetime.fromisoformat(str(value))
+        except ValueError:
+            continue
+        if timestamp.tzinfo is not None:
+            timestamp = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
+        if timestamp <= now_local:
+            index = position
+    return index
+
+
+def _values_at(container: dict, key: str, index: int):
+    values = container.get(key)
+    if isinstance(values, list) and values:
+        if index < len(values):
+            return values[index]
+        return values[-1]
+    return None
+
+
+def _daily_first(container: dict, key: str):
+    values = container.get(key)
+    if isinstance(values, list) and values:
+        return values[0]
+    return None
+
+
+def _parse_forecast(data: dict) -> dict[str, object]:
+    hourly = data.get("hourly") or {}
+    daily = data.get("daily") or {}
+    index = _current_hour_index(data)
+    condition_code = _values_at(hourly, "weather_code", index)
+    today_condition_code = _daily_first(daily, "weather_code")
+
+    return {
+        "temperature": _parse_number(_values_at(hourly, "temperature_2m", index)),
+        "feels_like": _parse_number(_values_at(hourly, "apparent_temperature", index)),
+        "humidity": _parse_number(_values_at(hourly, "relative_humidity_2m", index)),
+        "wind_speed": _ms_to_kmh(
+            _parse_number(_values_at(hourly, "wind_speed_10m", index))
+        ),
+        "wind_dir": None,
+        "condition": condition_label(condition_code),
+        "condition_code": condition_code,
+        "today_high": _parse_number(_daily_first(daily, "temperature_2m_max")),
+        "today_low": _parse_number(_daily_first(daily, "temperature_2m_min")),
+        "today_condition": condition_label(today_condition_code),
+        "today_condition_code": today_condition_code,
     }
 
 

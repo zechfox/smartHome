@@ -126,7 +126,7 @@ rules:
     - entity: switch.exchanger_state
       state: 'off'
 weather:
-  api_key: REDACTED
+  api_key: ""  # set your qc-meteo personal token (qc_live_...), or set the WEATHER_API_KEY environment variable
   location: '101190101'
   host: https://meteo.weishenai.cn
   scan_interval: 900.0

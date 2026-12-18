@@ -40,7 +40,8 @@ python3 -c 'import ensurepip' >/dev/null 2>&1 \
     || die "the python3 ensurepip module is missing (Debian/Ubuntu: apt install python3-venv)"
 [[ -d /run/systemd/system ]] \
     || die "systemd is not running as PID 1; systemd user services need a booted systemd host"
-[[ -f "${SOURCE_DIR}/config.yaml" ]] || die "config.yaml not found in ${SOURCE_DIR}"
+[[ -f "${SOURCE_DIR}/config.yaml" || -f "${SOURCE_DIR}/config.example.yaml" ]] \
+    || die "neither config.yaml nor config.example.yaml found in ${SOURCE_DIR}"
 [[ -f "${UNIT_SOURCE}" ]] || die "unit file not found: ${UNIT_SOURCE}"
 
 # --- dedicated user ---------------------------------------------------------
@@ -80,7 +81,11 @@ find "${INSTALL_DIR}/app" -type d -name __pycache__ -prune -exec rm -rf {} +
 if [[ -f "${INSTALL_DIR}/config.yaml" ]]; then
     log "keeping existing configuration ${INSTALL_DIR}/config.yaml"
 else
-    cp -a "${SOURCE_DIR}/config.yaml" "${INSTALL_DIR}/config.yaml"
+    if [[ -f "${SOURCE_DIR}/config.yaml" ]]; then
+        cp -a "${SOURCE_DIR}/config.yaml" "${INSTALL_DIR}/config.yaml"
+    else
+        cp -a "${SOURCE_DIR}/config.example.yaml" "${INSTALL_DIR}/config.yaml"
+    fi
     log "installed default configuration ${INSTALL_DIR}/config.yaml"
 fi
 chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}"

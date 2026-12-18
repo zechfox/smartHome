@@ -24,7 +24,8 @@ Requires Python 3.9 or newer.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-# edit config.yaml: set api_token and your device addresses
+# create config.yaml from the template: cp config.example.yaml config.yaml
+# then set api_token and your device addresses
 .venv/bin/python -m app
 ```
 
@@ -33,7 +34,9 @@ Open <http://localhost:8080> and paste the `api_token` from `config.yaml`.
 ## Configuration
 
 All configuration lives in `config.yaml` (path overridable with
-`SMART_HOME_CONFIG`, token overridable with `SMART_HOME_TOKEN`).
+`SMART_HOME_CONFIG`, token overridable with `SMART_HOME_TOKEN`). The file is
+gitignored so real secrets stay out of version control; copy
+`config.example.yaml` to `config.yaml` and fill in your values.
 
 ```yaml
 server:

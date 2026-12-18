@@ -17,6 +17,19 @@ SOURCE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 DIST_DIR="${SOURCE_DIR}/dist"
 PACKAGE_NAME="smartHome"
 
+# config.yaml is gitignored (it holds real secrets); package the example
+# template as the default config when no local config.yaml exists.
+CONFIG_SOURCE="${SOURCE_DIR}/config.yaml"
+if [[ ! -f "${CONFIG_SOURCE}" ]]; then
+    if [[ -f "${SOURCE_DIR}/config.example.yaml" ]]; then
+        CONFIG_SOURCE="${SOURCE_DIR}/config.example.yaml"
+        echo "config.yaml not found; packaging config.example.yaml as the default config"
+    else
+        echo "error: neither config.yaml nor config.example.yaml found in ${SOURCE_DIR}" >&2
+        exit 1
+    fi
+fi
+
 if [[ -n "${1:-}" ]]; then
     VERSION="$1"
 else
@@ -30,7 +43,7 @@ PKG_DIR="${STAGE_DIR}/${PACKAGE_NAME}-${VERSION}"
 
 mkdir -p "${PKG_DIR}/deploy"
 cp -a "${SOURCE_DIR}/app" "${PKG_DIR}/app"
-cp -a "${SOURCE_DIR}/config.yaml" "${PKG_DIR}/config.yaml"
+cp -a "${CONFIG_SOURCE}" "${PKG_DIR}/config.yaml"
 cp -a "${SOURCE_DIR}/requirements.txt" "${PKG_DIR}/requirements.txt"
 cp -a "${SOURCE_DIR}/README.md" "${PKG_DIR}/README.md"
 cp -a "${SOURCE_DIR}/pyproject.toml" "${PKG_DIR}/pyproject.toml"

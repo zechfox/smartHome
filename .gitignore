@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 data/
+# Local configuration with real secrets; use config.example.yaml as a template.
+config.yaml
+

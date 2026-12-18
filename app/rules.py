@@ -358,6 +358,25 @@ class RuleEngine:
             for cond in [*self.config.numeric, *self.config.switch, *self.config.weather]
         )
 
+    def _rearm_after_time_fire(self, reason: str) -> None:
+        """Re-arm a pure time rule after a time-triggered firing.
+
+        A rule whose only condition is a clock time (daily ``at`` or interval
+        ``every``, and no entity conditions) fires once per occurrence. Nothing
+        else wakes such a rule between occurrences, so the fire-on-change latch
+        must be cleared here or the rule would never fire again. Rules that
+        combine time with numeric/switch/weather conditions keep fire-on-change
+        semantics and are not re-armed.
+        """
+        if (
+            reason == "time"
+            and self.config.time is not None
+            and not self.config.numeric
+            and not self.config.switch
+            and not self.config.weather
+        ):
+            self._fired = False
+
     def _seconds_until_next_time(self) -> float:
         """Delay until the next time evaluation, or infinity for pure-change rules."""
         t = self.config.time
@@ -390,18 +409,7 @@ class RuleEngine:
             finally:
                 self._wake.clear()
             await self.evaluate(reason=reason)
-            # A pure interval rule ("every" and nothing else) fires at each
-            # boundary: re-arm so the next boundary fires again. Rules that
-            # combine "every" with other conditions keep fire-on-change semantics.
-            if (
-                reason == "time"
-                and self.config.time is not None
-                and self.config.time.every
-                and not self.config.numeric
-                and not self.config.switch
-                and not self.config.weather
-            ):
-                self._fired = False
+            self._rearm_after_time_fire(reason)
 
     async def evaluate(self, reason: str = "") -> None:
         if not self.config.enabled:

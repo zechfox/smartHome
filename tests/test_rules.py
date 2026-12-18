@@ -242,6 +242,60 @@ async def test_pure_interval_rule_fires_at_each_boundary(monkeypatch):
     assert len(fires) == 2
 
 
+async def test_pure_daily_at_rule_refires_each_day(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    import app.rules as rules_mod
+
+    store = StateStore()
+    store.add(Entity(entity_id="switch.a", name="A", domain="switch", state="off"))
+    fires = []
+
+    async def execute(action, rule, reason):
+        fires.append(action)
+
+    rule = RuleConfig(
+        id="daily",
+        time=TimeCondition(at="17:00"),
+        actions=[ActionConfig(entity="switch.a", state="off")],
+    )
+    engine = RuleEngine(rule, store, execute_action=execute)
+
+    # Day 1: 17:00 local -> fires, and _run re-arms the latch.
+    day1 = datetime.now(timezone.utc).astimezone().replace(
+        hour=17, minute=0, second=0, microsecond=0
+    )
+    monkeypatch.setattr(rules_mod, "_utcnow", lambda: day1)
+    await engine.evaluate(reason="time")
+    assert len(fires) == 1
+    engine._rearm_after_time_fire("time")
+    assert engine._fired is False
+
+    # Day 2: 17:00 local again -> fires a second time.
+    day2 = (day1 + timedelta(days=1)).replace(second=0, microsecond=0)
+    monkeypatch.setattr(rules_mod, "_utcnow", lambda: day2)
+    await engine.evaluate(reason="time")
+    assert len(fires) == 2
+
+    # A rule combining time with an entity condition keeps fire-on-change
+    # semantics and must NOT be re-armed.
+    store.add(Entity(entity_id="sensor.t", name="T", domain="sensor", state=25))
+    combined = RuleEngine(
+        RuleConfig(
+            id="combined",
+            time=TimeCondition(at="17:00"),
+            numeric=[NumericCondition(entity="sensor.t", above=20)],
+            actions=[ActionConfig(entity="switch.a", state="off")],
+        ),
+        store,
+        execute_action=execute,
+    )
+    await combined.evaluate(reason="time")
+    assert len(fires) == 3
+    combined._rearm_after_time_fire("time")
+    assert combined._fired is True  # latch kept: holds stays true all afternoon
+
+
 def test_app_config_rejects_unknown_rule_entity():
     raw = {
         "server": {"api_token": "x"},

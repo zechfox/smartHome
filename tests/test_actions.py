@@ -284,7 +284,8 @@ def test_storage_failure_preserves_device_result(config, devices, auth_headers, 
 
 
 def test_websocket_publishes_action_after_state_change(client, auth_headers):
-    with client.websocket_connect(f"/ws?token={TOKEN}") as websocket:
+    with client.websocket_connect("/ws") as websocket:
+        websocket.send_json({"token": TOKEN})
         assert websocket.receive_json()["type"] == "snapshot"
         client.post(
             "/api/entities/switch.lock/set",

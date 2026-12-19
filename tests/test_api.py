@@ -219,7 +219,8 @@ def test_sensor_values_polled_on_startup(config, devices):
 
 
 def test_websocket_snapshot_and_updates(client, auth_headers):
-    with client.websocket_connect(f"/ws?token={TOKEN}") as websocket:
+    with client.websocket_connect("/ws") as websocket:
+        websocket.send_json({"token": TOKEN})
         snapshot = websocket.receive_json()
         assert snapshot["type"] == "snapshot"
         assert len(snapshot["entities"]) == 4
@@ -236,8 +237,9 @@ def test_websocket_snapshot_and_updates(client, auth_headers):
 
 def test_websocket_rejects_bad_token(client):
     with pytest.raises(Exception):
-        with client.websocket_connect("/ws?token=nope"):
-            pass
+        with client.websocket_connect("/ws") as websocket:
+            websocket.send_json({"token": "nope"})
+            websocket.receive_json()
 
 
 def test_loop_bound_primitives_are_created_lazily(config, devices):
@@ -250,7 +252,8 @@ def test_loop_bound_primitives_are_created_lazily(config, devices):
 
 def test_websocket_handler_cleans_up_on_disconnect(client):
     system = client.app.state.system
-    with client.websocket_connect(f"/ws?token={TOKEN}") as websocket:
+    with client.websocket_connect("/ws") as websocket:
+        websocket.send_json({"token": TOKEN})
         websocket.receive_json()
         assert system.store.subscriber_count == 1
 

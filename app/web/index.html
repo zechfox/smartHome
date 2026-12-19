@@ -1346,8 +1346,11 @@ function connectSocket() {
     socket.close();
   }
   const protocol = location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(`${protocol}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+  socket = new WebSocket(`${protocol}://${location.host}/ws`);
   socket.onopen = () => {
+    // Authenticate with the token as the first message, not in the URL query
+    // string, so it never appears in access logs or browser history.
+    socket.send(JSON.stringify({ token }));
     wsDelay = 1000;
     stopPolling();
     setConnection(true, "live");

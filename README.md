@@ -271,7 +271,7 @@ All endpoints except `/api/health` require `Authorization: Bearer <api_token>`.
 | POST | `/api/playground/rules/{rule_id}` | Dry-run a rule's conditions (no actions executed); `{"overrides": {...}, "now": "22:00"}` for what-if values and a simulated clock |
 | GET | `/api/weather` | Weather provider settings |
 | PATCH | `/api/weather` | Update weather settings (api_key/location/host/scan_interval) |
-| WS | `/ws?token=<api_token>` | Live state and action stream (snapshot, `state_changed` and `action_logged` events) |
+| WS | `/ws` (auth via first JSON message `{"token": "<api_token>"}`) | Live state and action stream (snapshot, `state_changed` and `action_logged` events) |
 
 Example:
 
